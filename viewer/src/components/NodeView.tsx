@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { nodeHref } from '../lib/markdown';
 import { kindName, statusLabel, useFocusRefresh } from '../lib/nodes';
 import type { NodeDetail, NodeLink, NodeStatus } from '../lib/types';
-import { Markdown } from './Markdown';
+import { InlineMarkdown, Markdown } from './Markdown';
 
 const URL_PATTERN=/(https?:\/\/[^\s<>"'，。；、）]+)/g;
 // The original text is shown exactly as saved; only bare web addresses become links.
@@ -26,7 +26,7 @@ function LinkList({title,links,empty}:{title:string;links:NodeLink[];empty:strin
   return <section><h2>{title}<span>{links.filter(link=>link.id).length}</span></h2>{links.length?<ul>{links.map((link,i)=><li key={link.id??`missing-${i}`}>
     {link.id?<a href={nodeHref(link.id)}>{link.title}</a>:<span className="missing-link" title="库里还没有这篇笔记">{link.title}（未建）</span>}
     {link.kind&&<span className="kind-tag">{kindName(link.kind)}</span>}
-    {link.why&&<p>{link.why}</p>}
+    {link.why&&<p><InlineMarkdown text={link.why}/></p>}
   </li>)}</ul>:<p className="muted">{empty}</p>}</section>;
 }
 export function NodeView({id}:{id:string}) {

@@ -16,7 +16,7 @@ const fragments:Fragments={pending:1,fragments:[
 ]};
 const fragmentNode:NodeDetail={id:'f-20261125-1',kind:'fragment',title:'撤销操作',aliases:[],path:'05-碎片/撤销操作.md',status:'placed',domain:'理学/数学',captured:'2026-11-25T12:00:00+08:00',
   fragment:{raw:'袜子和鞋：先穿的后脱。见 https://example.com/a',draft:'逆矩阵像撤销键：$A^{-1}A=I$。',question:'哪些操作撤不回？'},md:'',
-  links_out:[{id:'inverse-matrix',title:'逆矩阵',kind:'concept',why:'都在讲把一步操作撤回'}],links_in:[]};
+  links_out:[{id:'inverse-matrix',title:'逆矩阵',kind:'concept',why:'都在讲把一步操作撤回'},{id:'matrix-mult',title:'矩阵乘法',kind:'concept',why:'$AB$ 先做 $B$'}],links_in:[]};
 const noteNode:NodeDetail={id:'inverse-matrix',kind:'concept',title:'逆矩阵',aliases:[],path:'10-概念与定理/逆矩阵.md',status:null,domain:null,captured:null,fragment:null,
   md:'## 一句话直觉\n\n能撤回 $A$ 的矩阵，见 [乘法](node:matrix-mult)。\n',
   links_out:[{id:'matrix-mult',title:'矩阵乘法',kind:'concept'},{title:'奇异与非奇异',missing:true}],
@@ -92,6 +92,7 @@ describe('node page',()=>{
     expect(document.querySelector('.katex')).toBeTruthy();expect(screen.getByText('哪些操作撤不回？')).toBeTruthy();
     expect(screen.getByText(/05-碎片\/撤销操作\.md/)).toBeTruthy();
     expect(screen.getByText('都在讲把一步操作撤回')).toBeTruthy();expect(screen.getByText('还没有节点连到这里。')).toBeTruthy();
+    const why=screen.getByRole('link',{name:'矩阵乘法'}).parentElement!.querySelector('p')!;expect(why.querySelectorAll('.katex').length).toBe(2);expect(why.textContent).not.toContain('$');
     act(()=>{window.location.hash='/node/inverse-matrix';window.dispatchEvent(new HashChangeEvent('hashchange'));});
     await screen.findByRole('heading',{level:1,name:'逆矩阵'});
     expect(fetch).toHaveBeenCalledWith('/api/node/inverse-matrix',expect.anything());
