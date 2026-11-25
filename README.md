@@ -151,7 +151,27 @@ UV_PROJECT_ENVIRONMENT=.venv-linux uv run --directory server pytest
 UV_PROJECT_ENVIRONMENT=.venv-linux uv run --directory server python ../scripts/serve_viewer.py "/path/to/vault"
 ```
 
-打开书桌用的是已构建好的 `viewer/dist`，不需要 Node。仓库里的 `viewer/node_modules` 是在 Windows 上安装的，只带 Windows 版的 esbuild 和 rollup 原生模块，所以 Linux 上 `npm test`、`npm run build` 会报找不到原生模块。要在 Linux 上改前端，先执行 `npm --prefix viewer ci` 换成 Linux 版依赖；回到 Windows 后需要再执行一次。`npm run test:browser` 固定使用 Microsoft Edge，Linux 上暂不可用。
+打开书桌用的是已构建好的 `viewer/dist`，不需要 Node。`viewer/node_modules` 只带安装时所在系统的 esbuild 和 rollup 原生模块，换了系统后 `npm test`、`npm run build` 会报找不到原生模块；先执行 `npm --prefix viewer ci` 换成本系统的依赖。`npm run test:browser` 固定使用 Microsoft Edge，Linux 上暂不可用。
+
+### 在 Linux 上接入 Claude Code
+
+对话里的「记一下」、会话开始的课程状态和待归位提示需要 Claude Code 插件。命令行工具装到 `~/.local/bin`（在 `harness` 目录执行；editable 安装，改 Python 代码后不必重装，依赖变化时重跑）：
+
+```bash
+uv tool install --python 3.13 -e server
+```
+
+然后在学习库目录注册本地 marketplace 并安装插件：
+
+```bash
+claude plugin marketplace add "/path/to/back_to_basics/harness" --scope local
+```
+
+```bash
+claude plugin install study@back-to-basics --scope local
+```
+
+`--scope local` 写入学习库的 `.claude/settings.local.json`，这个文件不随学习库同步，各台机器各写各的。从 Windows 同步或复制过来的学习库若带着指向 Windows 路径的旧设置，执行这两条会改成本机路径。验证：在学习库目录运行 `claude mcp list`，应显示 `plugin:study:study … Connected`。第一次在学习库里开 Claude Code 时会询问是否信任该文件夹，信任后插件的 hooks 才会运行。
 
 ## Strang 示例
 

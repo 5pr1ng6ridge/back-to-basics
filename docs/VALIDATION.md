@@ -178,3 +178,17 @@
 - Playwright 在 Firefox 下的 `fill()` 不会触发 React 的输入事件（测试工具的限制，真实键盘和粘贴正常），验收脚本改用真实 Ctrl+C / Ctrl+V。
 - Codex 与 Memoh 下的待归位提示（Memoh 走 `UserMessageReceived`）未实测；iPad 未测。
 - 归位质量只看了 3 条样本；书桌存下时的 `hints` 只做字面匹配。
+
+## 补充：真实学习库接入 Claude Code（2026-11-25）
+
+按 README「在 Linux 上接入 Claude Code」执行：`uv tool install --python 3.13 -e server` 装好 `study-mcp`、`study-hook`、`study-sync`；在真实学习库目录 `claude plugin marketplace add … --scope local` 与 `claude plugin install study@back-to-basics --scope local`，`.claude/settings.local.json` 的 marketplace 路径由 Windows 改为本机（原文件已另存备份）。
+
+| 检查 | 结果 |
+|---|---|
+| `claude plugin details`（真实学习库） | 10 个 skills（含 capture）、1 个 agent、4 个 hooks、1 个 MCP 服务器 |
+| `claude mcp list`（真实学习库） | `plugin:study:study … Connected` |
+| hooks 直接调用（真实学习库，只读） | session-start 返回三门课状态与「待归位碎片：0」；prompt-submit 无待办时不输出；guard 拒绝直接写 `.study/` |
+| 「记一下」整轮（学习库副本，用已安装的配置，不加 `--plugin-dir`、不改 PATH） | 会话开始提示 → `study:capture` → `capture` → `nodes` ×3 → `place`（理学/数学；库里没有相关微积分节点，未硬连）；46 个 study 工具可见 |
+| 真实数据 | 接入前后只有 `.claude/settings.local.json` 变化；`sessions.jsonl` 摘要不变，没有 `05-碎片/`，git 状态与接入前相同 |
+
+说明：插件安装会在 `~/.claude/plugins/cache/` 留一份 harness 快照（约 450 MB，含虚拟环境与 `node_modules`），会话启动时报告的插件路径是源码目录。在副本里运行时 Claude Code 自动为副本路径加了一条 local 安装记录，已用 `claude plugin uninstall --scope local --keep-data` 移除。真实学习库里的交互式会话（含首次信任提示）未在本次运行，留给学习者第一次使用时确认。
