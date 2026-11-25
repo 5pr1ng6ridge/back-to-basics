@@ -150,3 +150,31 @@
 - 启动输出还没打印完就按 Ctrl+C 时，会显示一段 `KeyboardInterrupt` 调用栈；服务照样停止，只是不美观。
 - 前端 `npm test` / `npm run build` 在 Linux 上因 `node_modules` 只有 Windows 原生模块而失败，未执行 `npm ci` 替换；`npm run test:browser` 固定用 Edge，Linux 上未运行，本次的 Firefox 脚本没有加入仓库。
 - 未改动 `study_harness` 包与查看器前端。
+
+---
+
+# 随手记与节点 v1（2026-11-25）
+
+契约见 [NODES.md](NODES.md)。环境：Fedora、Python 3.13.18、Node 24、Firefox 160、Claude Code 2.1.327（会话初始化报告的模型为 `codex/gpt-6.2-sol`，即本机 Claude Code 当时的模型配置）。
+
+| 检查 | 结果 |
+|---|---|
+| 后端完整测试 | **326 passed，1 skipped**（新增 `test_nodes.py` 30 项：存取、归位校验、改名、发芽不覆盖、原文逐字、图与反向边、`md` 转换、三个 HTTP 接口、hook 提示与不加载 `mcp`） |
+| 前端 | Vitest **79 passed，12 个文件**（新增 `nodes.test.tsx` 9 项）；`tsc -b` 与 `vite build` 通过 |
+| 书桌存碎片（Firefox，真实 Ctrl+V 粘贴 + Ctrl+Enter） | 存下后输入框清空，「最近碎片」出现并标「待归位」；节点页原文逐字显示 |
+| 真实会话 1：只说「今天状态一般，先不上新课」 | 会话开始提示含「待归位碎片：1」；AI 加载 `study:capture`，调用 `nodes`、`place` 归位（理学/数学，连到逆矩阵、矩阵乘法，各附理由），然后只用两句话告知，未开新课 |
+| 真实会话 2：「记一下：……A=LU……」 | `capture` → 5 次 `nodes` 查询 → `place`（连到消元矩阵、逆矩阵和上一条碎片）；同一回合按 prompt-submit 提示把书桌里另一条待归位碎片归到「教育学」。hook 日志确认 session-start 与 prompt-submit 输出 |
+| 连线往返（Firefox） | 碎片页 → 点「逆矩阵」/「消元矩阵」→ 笔记页（KaTeX 正常）「被谁连到」里有该碎片及理由 → 点回碎片页；浏览器后退两次依次回到笔记页、碎片页 |
+| 发芽 | 节点页开着时改文件里的草稿，切回窗口自动刷新为「发芽」并显示新文字；随后再 `place` 返回 `sprout` 和警告，学习者文字保留，问题与连线照常更新 |
+| 窄屏 | 390 px 节点页单栏排列，无横向溢出；全程无页面错误或控制台错误 |
+| 数据隔离 | 只在学习库副本上运行（端口 4791，监听 127.0.0.1，副本的 git remote 已删除，同步无法推送）；真实 `vault/` 未启动服务、未写入，没有 `05-碎片/` |
+
+本轮修复：连线理由里的公式（如 `$E^{-1}$`）原先显示为源码，改为按 KaTeX 渲染并加测试。
+
+验证边界：
+
+- 真实学习库在这台 Linux 上还没接好 Claude Code：`study-mcp`、`study-hook` 不在 PATH，库里 `.claude/settings.local.json` 指向 Windows 路径。本次用 `--plugin-dir` 和临时 PATH 运行。
+- Obsidian 没有实际打开，改草稿用直接写文件模拟保存。中文输入法逐字输入未测，测的是粘贴。
+- Playwright 在 Firefox 下的 `fill()` 不会触发 React 的输入事件（测试工具的限制，真实键盘和粘贴正常），验收脚本改用真实 Ctrl+C / Ctrl+V。
+- Codex 与 Memoh 下的待归位提示（Memoh 走 `UserMessageReceived`）未实测；iPad 未测。
+- 归位质量只看了 3 条样本；书桌存下时的 `hints` 只做字面匹配。
