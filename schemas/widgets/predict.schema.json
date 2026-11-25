@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/widgets/predict",
+  "title": "predict — commit a prediction, then reveal",
+  "description": "The reveal is hidden until the user commits; the prediction is POSTed as an attempt (kind predict). If the lesson keys contain this id, the server grades it; otherwise verdict is pending.",
+  "type": "object",
+  "required": ["v", "id", "prompt", "kind", "reveal"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+    "prompt": { "type": "string", "description": "Markdown + KaTeX" },
+    "kind": { "enum": ["mcq", "numeric", "text"] },
+    "choices": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["id", "text"],
+        "additionalProperties": false,
+        "properties": { "id": { "type": "string" }, "text": { "type": "string" } }
+      }
+    },
+    "reveal": { "type": "string", "description": "Markdown + KaTeX, shown after commit" }
+  },
+  "if": { "properties": { "kind": { "const": "mcq" } } },
+  "then": { "required": ["choices"] }
+}

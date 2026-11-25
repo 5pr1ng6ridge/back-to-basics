@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/keys",
+  "title": "lessons/<unit>.keys.json — answer keys, never served to the browser",
+  "type": "object",
+  "required": ["v", "unit", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "unit": { "type": "string" },
+    "items": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["kind", "expected"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["numeric", "vector", "matrix", "expr", "mcq", "predict"] },
+          "expected": {
+            "description": "numeric: \"3/2\"; vector: [\"1\",\"-2\"]; matrix: [[\"1\",\"0\"],[\"2\",\"1\"]]; expr: \"x^2-1\"; mcq/predict: choice id or list of ids"
+          },
+          "tol": { "type": "number", "minimum": 0 },
+          "vars": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

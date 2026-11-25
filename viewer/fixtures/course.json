@@ -1,0 +1,9 @@
+{
+  "course": {
+    "id": "strang-demo",
+    "title": "线性代数 · 从消元到向量空间",
+    "rigor": "undergrad",
+    "materials": [{"id":"strang","title":"线性代数导论（示例页）","short":"Strang","type":"pdf","page_count":12}]
+  },
+  "bookmark": {"unit":"01-vectors","anchor":"先看列向量","at":"2026-10-21T08:00:00Z"}
+}

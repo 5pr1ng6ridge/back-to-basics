@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/question",
+  "title": "one line of .study/questions.jsonl — a question parked for free exploration",
+  "type": "object",
+  "required": [
+    "id",
+    "at",
+    "text",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "open",
+        "done",
+        "dropped"
+      ]
+    },
+    "course": {
+      "type": "string"
+    },
+    "unit": {
+      "type": "string"
+    },
+    "closed": {
+      "type": "string"
+    },
+    "topic": {
+      "type": "string",
+      "description": "explore unit id that answered it"
+    },
+    "note": {
+      "type": "string"
+    }
+  }
+}

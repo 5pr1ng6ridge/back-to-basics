@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/course",
+  "title": "course.yaml",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "title",
+    "materials"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "language": {
+      "type": "string",
+      "default": "zh"
+    },
+    "rigor": {
+      "enum": [
+        "intuition",
+        "undergrad",
+        "rigorous"
+      ],
+      "default": "undergrad"
+    },
+    "viewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      },
+      "description": "Deprecated since layout 2: the viewer port is vault-level (vault.yaml viewer.port). Kept so old files validate."
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "type": {
+            "enum": [
+              "pdf",
+              "markdown"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "short": {
+            "type": "string",
+            "description": "Short name used in citation labels, e.g. Strang"
+          },
+          "pdf": {
+            "type": "string",
+            "description": "Vault-relative path of the PDF, e.g. 来源/strang-ila.pdf"
+          },
+          "path": {
+            "type": "string",
+            "description": "Vault-relative path for markdown materials"
+          }
+        }
+      },
+      "description": "Materials attached to this course. The files live in the vault-level library .study/library/<sid>/ and may be shared by several courses."
+    },
+    "created": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "course",
+        "explore"
+      ],
+      "default": "course",
+      "description": "explore = the built-in free-exploration course; one topic per unit"
+    }
+  }
+}

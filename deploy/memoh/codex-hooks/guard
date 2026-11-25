@@ -1,0 +1,9 @@
+#!/bin/sh
+# PreToolUse: deny direct edits to .study/. Plain shell commands are skipped without starting
+# Python; only patches (apply_patch, or a patch piped through Bash) and file edits are checked.
+input=$(cat)
+case "$input" in
+  *'Begin Patch'*|*'"file_path"'*|*'"notebook_path"'*)
+    printf '%s' "$input" | exec /data/.local/bin/study-hook guard ;;
+esac
+exit 0

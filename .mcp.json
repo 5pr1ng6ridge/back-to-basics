@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "study": {
+      "command": "study-mcp",
+      "args": [],
+      "env": { "PYTHONUTF8": "1" }
+    }
+  }
+}

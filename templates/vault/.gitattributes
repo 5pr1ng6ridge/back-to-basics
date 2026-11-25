@@ -1,0 +1,4 @@
+# 各设备统一用 LF，避免 Windows / iPad / 服务器之间整篇文件都显示为改动
+* text=auto eol=lf
+*.pdf binary
+*.png binary

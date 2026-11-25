@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/widgets/quiz",
+  "title": "quiz — self-check question graded on the server",
+  "description": "The answer is POSTed to /api/attempt; the server grades with SymPy against lessons/<unit>.keys.json and returns only the verdict. kind text is never auto-graded (verdict pending; the agent reviews it in chat).",
+  "type": "object",
+  "required": ["v", "id", "prompt", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+    "prompt": { "type": "string", "description": "Markdown + KaTeX" },
+    "kind": { "enum": ["numeric", "vector", "matrix", "expr", "mcq", "text"] },
+    "choices": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["id", "text"],
+        "additionalProperties": false,
+        "properties": { "id": { "type": "string" }, "text": { "type": "string" } }
+      }
+    },
+    "multi": { "type": "boolean", "default": false, "description": "mcq: allow several choices" },
+    "placeholder": { "type": "string" }
+  },
+  "if": { "properties": { "kind": { "const": "mcq" } } },
+  "then": { "required": ["choices"] }
+}

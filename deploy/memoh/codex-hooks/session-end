@@ -1,0 +1,3 @@
+#!/bin/sh
+# SessionEnd: record the end of the session in the bound course.
+exec /data/.local/bin/study-hook session-end

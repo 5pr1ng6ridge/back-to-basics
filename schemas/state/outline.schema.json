@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/outline",
+  "title": "outline.yaml (plan only, no progress state)",
+  "type": "object",
+  "required": [
+    "v",
+    "course",
+    "units"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "course": {
+      "type": "string"
+    },
+    "units": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][0-9A-Za-z.\\-]*$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "string",
+            "description": "Chapter label for grouping, e.g. 第 2 章 线性方程组的求解"
+          },
+          "detail": {
+            "enum": [
+              "fine",
+              "coarse"
+            ],
+            "default": "fine"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pages": {
+            "type": "object",
+            "required": [
+              "sid"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "sid": {
+                "type": "string"
+              },
+              "printed": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Inclusive printed page labels; integers, or strings such as \"2-45\" / \"xii\" for prefixed or roman labels"
+              },
+              "pdf": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Inclusive PDF page range, for pages without usable printed labels"
+              }
+            },
+            "description": "Primary material pages. Optional for explore topics and pure bridge units.",
+            "oneOf": [
+              {
+                "required": [
+                  "printed"
+                ]
+              },
+              {
+                "required": [
+                  "pdf"
+                ]
+              }
+            ]
+          },
+          "extra_sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "sid"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sid": {
+                  "type": "string"
+                },
+                "printed": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "integer",
+                      "string"
+                    ]
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Inclusive printed page labels; integers, or strings such as \"2-45\" / \"xii\" for prefixed or roman labels"
+                },
+                "anchor": {
+                  "type": "string",
+                  "description": "e.g. 03:50-10:02 for video notes"
+                },
+                "pdf": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Inclusive PDF page range, for pages without usable printed labels"
+                }
+              }
+            },
+            "description": "Further page ranges, possibly from other library materials, taught in this unit."
+          },
+          "prereqs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "objectives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "concepts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Note ids"
+          },
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "ref"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "description": "e.g. 2.3#7"
+                },
+                "printed": {
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "compute",
+                    "concept",
+                    "proof",
+                    "application"
+                  ]
+                },
+                "difficulty": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                }
+              }
+            }
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "est_minutes": {
+            "type": "integer",
+            "minimum": 5
+          },
+          "mode": {
+            "enum": [
+              "learn",
+              "bridge",
+              "check",
+              "skip"
+            ],
+            "default": "learn",
+            "description": "learn = teach fully; bridge = the learner already knows the core (evidence from concept_status), teach only notation differences and the new viewpoint; check = start with a diagnostic and skip if passed; skip = not taught (skip_reason required). A skip unit satisfies prereqs."
+          },
+          "skip_reason": {
+            "type": "string"
+          },
+          "requires_concepts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Concept note ids needed beforehand, possibly learned in another course. Advisory: checked with concept_status, does not lock the unit."
+          },
+          "question": {
+            "type": "string",
+            "description": "Explore topics: the learner's original question"
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "course",
+                "unit"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "course": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Units in other courses this unit connects to"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "skip"
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            "then": {
+              "required": [
+                "skip_reason"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "description": "Material sections deliberately not covered by any unit (outline_coverage reports them as skipped, not missing).",
+      "items": {
+        "type": "object",
+        "required": [
+          "sid",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sid": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string",
+            "description": "Section id from the material map"
+          },
+          "printed": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Inclusive printed page labels; integers, or strings such as \"2-45\" / \"xii\" for prefixed or roman labels"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "pdf": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Inclusive PDF page range, for pages without usable printed labels"
+          }
+        }
+      }
+    }
+  }
+}

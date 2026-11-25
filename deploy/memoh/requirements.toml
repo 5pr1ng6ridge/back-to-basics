@@ -1,0 +1,39 @@
+# Codex managed hooks for the study harness. Installed to /etc/codex/requirements.toml by
+# memoh-up.sh; edit the copy in harness/deploy/memoh, not the installed one.
+# Managed hooks are trusted by policy, so they survive Memoh rewriting the agent's config.toml.
+# Outside a vault every hook exits quietly, so other Memoh folders are unaffected.
+
+[hooks]
+managed_dir = "/data/back_to_basics/harness/deploy/memoh/codex-hooks"
+
+[[hooks.SessionStart]]
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "/data/back_to_basics/harness/deploy/memoh/codex-hooks/session-start"
+timeout = 15
+
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "/data/back_to_basics/harness/deploy/memoh/codex-hooks/prompt-submit"
+timeout = 10
+
+[[hooks.PreToolUse]]
+matcher = "^(apply_patch|Bash|Edit|Write)$"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/data/back_to_basics/harness/deploy/memoh/codex-hooks/guard"
+timeout = 10
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "/data/back_to_basics/harness/deploy/memoh/codex-hooks/stop"
+timeout = 120
+async = true
+
+[[hooks.SessionEnd]]
+[[hooks.SessionEnd.hooks]]
+type = "command"
+command = "/data/back_to_basics/harness/deploy/memoh/codex-hooks/session-end"
+timeout = 3

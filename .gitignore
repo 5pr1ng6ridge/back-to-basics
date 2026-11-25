@@ -1,0 +1,13 @@
+server/.venv/
+server/.venv-linux/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+viewer/node_modules/
+viewer/dist/
+viewer/test-results/
+viewer/playwright-report/
+*.lock
+!uv.lock
+**/.claude/settings.local.json

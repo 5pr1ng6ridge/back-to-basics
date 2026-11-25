@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/srs",
+  "title": ".study/srs.json — vault-global FSRS cards (notes are global across courses)",
+  "type": "object",
+  "required": ["v", "cards"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "cards": {
+      "type": "object",
+      "description": "Key = <note id>:<type>",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["note", "type", "fsrs"],
+        "additionalProperties": false,
+        "properties": {
+          "note": { "type": "string" },
+          "type": { "enum": ["explain", "apply", "recall"] },
+          "course": { "type": "string" },
+          "fsrs": { "type": "object", "description": "fsrs.Card.to_dict()" }
+        }
+      }
+    }
+  }
+}

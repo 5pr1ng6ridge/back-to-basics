@@ -1,0 +1,5 @@
+#!/bin/sh
+# SessionStart: learning status for the tutor; also make sure the viewer and sync are up.
+input=$(cat)
+( STUDY_UP_TRIGGER=codex-session-start setsid bash "$(dirname "$0")/../memoh-up.sh" >/dev/null 2>&1 </dev/null & )
+printf '%s' "$input" | exec /data/.local/bin/study-hook session-start

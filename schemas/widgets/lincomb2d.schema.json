@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/widgets/lincomb2d",
+  "title": "lincomb2d — column picture / linear combinations in the plane",
+  "description": "Draws named 2D vectors, sliders for their coefficients, and the combination c1 v1 + c2 v2 (+ c3 v3) tip-to-tail. Optional target b: the user moves sliders until the combination hits b.",
+  "type": "object",
+  "required": ["v", "id", "vectors"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+    "title": { "type": "string" },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 40, "description": "TeX allowed, e.g. \\boldsymbol{v}" },
+          "value": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "coeffs": {
+      "description": "One per vector, same order. Defaults: name c_i, min -3, max 3, step 0.5, value 1.",
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 40 },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "step": { "type": "number", "exclusiveMinimum": 0 },
+          "value": { "type": "number" }
+        }
+      }
+    },
+    "target": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+    "showSpan": { "type": "boolean", "default": false },
+    "range": { "type": "number", "exclusiveMinimum": 0, "default": 5, "description": "Half-width of the visible square" },
+    "submit": { "type": "boolean", "default": false, "description": "When the target is hit, POST an attempt (kind vector, answer = coefficient values)" }
+  }
+}

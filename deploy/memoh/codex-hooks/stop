@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stop: commit and push this turn's note changes. Must print nothing and always succeed.
+cat >/dev/null
+mkdir -p /data/.local/state/study-memoh
+/data/.local/bin/study-sync once --force >/dev/null 2>>/data/.local/state/study-memoh/sync-hook.log
+exit 0

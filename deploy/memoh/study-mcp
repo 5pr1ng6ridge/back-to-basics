@@ -1,0 +1,5 @@
+#!/bin/sh
+# Memoh starts this as the study MCP server: bring the services up in the background
+# (detached, no output on the MCP stdio), then serve MCP.
+( STUDY_UP_TRIGGER=mcp setsid bash "$(dirname "$0")/memoh-up.sh" >/dev/null 2>&1 </dev/null & )
+exec /data/.local/bin/study-mcp "$@"

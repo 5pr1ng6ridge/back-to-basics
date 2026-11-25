@@ -1,0 +1,6 @@
+[
+  {"id":"01-vectors","title":"1.1 向量与线性组合","chapter":"第一章 · 向量的语言","state":"active","has_lesson":true,"pages":{"sid":"strang","printed":[1,4]}},
+  {"id":"02-elimination","title":"2.1 消元与主元","chapter":"第二章 · 解线性方程组","state":"ready","has_lesson":true,"pages":{"sid":"strang","printed":[5,10]}},
+  {"id":"03-factorization","title":"2.2 矩阵的 LU 分解","chapter":"第二章 · 解线性方程组","state":"locked","has_lesson":false},
+  {"id":"00-warmup","title":"预备知识 · 方程与坐标","chapter":"预备知识","state":"done","has_lesson":false}
+]

@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/index",
+  "title": ".study/library/<sid>/index.json",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "pdf",
+    "page_count",
+    "labels",
+    "toc",
+    "render",
+    "pages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "pdf": {
+      "type": "string"
+    },
+    "sha256": {
+      "type": "string"
+    },
+    "page_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "labels": {
+      "description": "Page-label ranges, 1-based inclusive PDF indices. Printed label of pdf page p in an arabic/roman range = start + (p - pdf[0]).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pdf",
+          "style"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pdf": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "style": {
+            "enum": [
+              "none",
+              "arabic",
+              "roman"
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "prefix": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]+-$",
+            "description": "Label prefix for numbering that restarts, e.g. \"2-\" for volume 2: printed label \"2-45\""
+          }
+        }
+      }
+    },
+    "toc": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "level",
+          "pdf"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pdf": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "section": {
+            "type": "string",
+            "description": "Section number parsed from the title, e.g. 2.3"
+          }
+        }
+      }
+    },
+    "render": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "long_edge": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 2576
+        },
+        "gray": {
+          "type": "boolean"
+        },
+        "crop": {
+          "type": "boolean"
+        }
+      }
+    },
+    "pages": {
+      "description": "Only pages that have a transcript. Key = PDF page index as string.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "t"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "enum": [
+              "draft",
+              "verified"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "title": {
+      "type": "string",
+      "description": "Material title (library-level metadata)"
+    },
+    "short": {
+      "type": "string",
+      "description": "Short name used in citation labels, e.g. Strang"
+    }
+  }
+}

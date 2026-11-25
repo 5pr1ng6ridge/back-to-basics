@@ -1,0 +1,3 @@
+#!/bin/sh
+# UserPromptSubmit: preview unread viewer answers and sync notices.
+exec /data/.local/bin/study-hook prompt-submit

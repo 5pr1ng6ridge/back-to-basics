@@ -1,0 +1,8 @@
+#!/bin/sh
+# Memoh's own agent: every study hook in /data/.memoh/hooks.json runs this. The event is in the
+# request; the registered vaults tell study-hook which sessions are study sessions. Pin the state
+# directory: Memoh runs hooks with HOME=/home/user, Codex and memoh-up.sh use /data.
+STUDY_VAULTS=$(paste -sd: "${STUDY_MEMOH_VAULTS:-/data/.config/study-memoh/vaults}" 2>/dev/null)
+STUDY_MEMOH_STATE=${STUDY_MEMOH_STATE:-/data/.local/state/study-memoh}
+export STUDY_VAULTS STUDY_MEMOH_STATE
+exec /data/.local/bin/study-hook memoh

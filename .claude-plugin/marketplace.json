@@ -1,0 +1,12 @@
+{
+  "name": "back-to-basics",
+  "description": "back_to_basics 本地插件市场",
+  "owner": { "name": "back_to_basics" },
+  "plugins": [
+    {
+      "name": "study",
+      "source": "./",
+      "description": "AI 辅助理科课本自学：大纲、讲义、书签、判题、复习、Obsidian 知识库"
+    }
+  ]
+}

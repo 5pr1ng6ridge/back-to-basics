@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/attempt",
+  "title": "one line of attempts.jsonl",
+  "type": "object",
+  "required": ["id", "at", "unit", "item", "kind", "answer", "verdict", "checker", "via", "seen"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string" },
+    "at": { "type": "string" },
+    "unit": { "type": "string" },
+    "item": { "type": "string", "description": "<unit>/<widget or question id>, e.g. u2.3/q2" },
+    "kind": { "enum": ["numeric", "vector", "matrix", "expr", "mcq", "text", "predict", "explain", "proof", "elimination"] },
+    "answer": {},
+    "verdict": { "enum": ["correct", "incorrect", "partial", "pending"] },
+    "checker": { "enum": ["sympy", "exact", "agent", "none"] },
+    "detail": { "type": "string" },
+    "hints": { "type": "integer", "minimum": 0 },
+    "via": { "enum": ["viewer", "chat"] },
+    "seen": { "type": "boolean" }
+  }
+}

@@ -1,0 +1,257 @@
+# Contracts (internal developer reference)
+
+This file is the single agreement between modules. If you need something that is not here, do not invent a cross-module API — note it in your final report.
+
+## Big picture
+
+- Study root = an Obsidian vault. Machine state lives in `<vault>/.study/` (Obsidian hides dot-folders).
+- The **MCP server is the only writer** of `.study/**`. It never calls an LLM; the host agent (Claude Code / Codex) does all model work.
+- The same Python process also hosts the **viewer HTTP server** (Starlette + uvicorn in a background thread) that serves `harness/viewer/dist`, an SSE stream, and `POST /api/attempt`.
+- Schemas: `harness/schemas/state/*.schema.json`, `harness/schemas/widgets/*.schema.json` (Draft 2020-12). Python validates with `study_harness.schemas`; the viewer validates widgets with ajv using the same files.
+- Python: `harness/server` (uv project, Python 3.13, `uv run pytest`). The MCP SDK is **mcp 2.x**: `from mcp.server.mcpserver import MCPServer, Image, Context`; `from mcp.server.mcpserver.exceptions import ToolError`. FastMCP no longer exists.
+
+## Conventions (all Python modules)
+
+- Each feature module defines `def register(mcp: MCPServer) -> None` that declares its tools with `@mcp.tool()`. `server.py` imports modules listed in `MODULES` and calls `register`. Do not edit `server.py` except to fix your own module's registration.
+- Tools return `dict` (serialized as JSON text, no structuredContent). Image-returning tools use `@mcp.tool(structured_output=False)` and return a list mixing `str` and `Image(path=...)`.
+- User-facing errors: `raise ToolError("中文说明")`. Messages are read by the agent — say what to do next.
+- Tool docstrings are the tool descriptions the agent sees: write them in Chinese, concise, include argument semantics.
+- Never `print` to stdout. Use `logging.getLogger("study_harness.<module>")`.
+- All file IO through `study_harness.store` (atomic writes, utf-8, JSONL with locks). Paths through `study_harness.context.Course` / `Study` properties.
+- Time through `study_harness.paths.now()` / `now_iso()` (honors `STUDY_NOW`).
+- Paths returned to the agent: absolute, forward slashes (`paths.posix`).
+- Keep pure logic in plain functions (testable without MCP); `register` only wraps them.
+- Tests: `harness/server/tests/test_<module>.py`, using fixtures in `tests/conftest.py` (`vault`, `course`, `strang_pdf`). Do not edit conftest.py; add local fixtures in your test file.
+
+## Foundation (already written — use, don't rewrite)
+
+| module | provides |
+|---|---|
+| `paths` | `HARNESS_DIR, SCHEMAS_DIR, TEMPLATES_DIR, VIEWER_DIST, KATEX_LINT, to_native(p), posix(p), find_root(start), sanitize_filename(name), now(), now_iso()` |
+| `store` | `atomic_write_text/bytes, read_text, read_json, write_json, dumps_json, read_yaml, write_yaml, loads_yaml, dumps_yaml, file_lock(path), append_jsonl, read_jsonl, rewrite_jsonl (hold file_lock), sha256_text/file/bytes` |
+| `context` | `Study(root)` (`study_dir, state_json, vault_yaml, srs_json, srs_log, course_ids(), active_id(), set_active(id), course(id?), vault_config()`), `Course(study, id)` (`dir, course_yaml, outline_yaml, progress_json, attempts_jsonl, sessions_jsonl, lessons_dir, lesson_md(u), lesson_keys(u), material_dir(sid), index_json(sid), text_dir(sid), ocr_dir(sid), cache_dir(sid), meta(), outline(), progress(), index(sid), material(sid), viewer_port()`), `open_root(root)`, `get_study()`, `get_course(course=None)`, `default_port(id)` |
+| `schemas` | `validate_state(name, obj) -> list[str]`, `validate_widget(type, obj) -> list[str]`, `WIDGET_TYPES` |
+| `labels` | `pdf_to_printed(index, pdf)`, `printed_to_pdf(index, printed) (ValueError)`, `parse_section(title)`, `section_for_pdf(index, pdf)`, `cite_label(material, index, printed)`, `obsidian_link(material, index, printed)` |
+
+## File layout inside a vault
+
+```
+<vault>/
+  AGENTS.md  CLAUDE.md  00-home.md
+  01-日志/ 10-概念与定理/ 20-方法与习题/ 30-衍生与拓展/ 40-课程/<课程标题>/MOC.md  来源/<sid>.pdf
+  .study/
+    vault.yaml          # folder mapping (see tests/conftest.py for the shape)
+    state.json          # {"active": "<course id>"}
+    srs.json  srs-log.jsonl
+    <course>/
+      course.yaml outline.yaml progress.json attempts.jsonl sessions.jsonl
+      lessons/<unit>.md  lessons/<unit>.keys.json
+      materials/<sid>/index.json  text/p0098.md  ocr/p0098.txt  cache/p0098.png
+```
+Page files use the zero-padded **PDF index**: `p{pdf:04d}`.
+
+## Cross-module Python functions (exact signatures)
+
+Owner in brackets. Callers must import lazily inside functions (`from . import srs`) and tolerate `ImportError` while modules are being developed in parallel.
+
+```python
+# pages.py  [W1]
+def render_page(course: Course, sid: str, pdf: int) -> Path
+    """Cached PNG at cache/p{pdf:04d}.png using index['render'] (long_edge, gray, crop). Renders on demand."""
+def ingest(course: Course, sid: str, pdf_path: Path, *, title: str | None = None, short: str | None = None) -> dict
+def detect_labels(page_texts: dict[int, str], page_count: int) -> list[dict]   # pure; labels ranges
+
+# transcripts.py  [W1]
+def get_transcript(course: Course, sid: str, pdf: int) -> str | None
+def ocr_text(course: Course, sid: str, pdf: int) -> str | None
+
+# course.py  [W1]
+def get_units(course: Course) -> list[dict]          # outline units merged with progress state: [{id,title,chapter,state,has_lesson,pages}]
+def find_unit(course: Course, unit: str) -> dict      # outline unit dict; ToolError if missing
+def update_progress(course: Course, unit: str, *, state: str | None = None, bookmark: dict | None = None) -> dict
+
+# lint.py  [W4]
+def lint_markdown(course: Course, md: str, *, unit: str | None = None, kind: str = "lesson") -> dict
+    """{'errors': [...], 'warnings': [...]}; kind: lesson | transcript. Checks math delimiters, KaTeX (batch via node KATEX_LINT; skip with warning if unavailable), widget fences (lesson only), cite: links."""
+def extract_widgets(md: str) -> list[tuple[str, dict | None, str | None, int]]   # (type, parsed json or None, json error, line)
+
+# attempts.py  [W4]
+def record(course: Course, *, unit: str, item: str, kind: str, answer, verdict: str, checker: str,
+           via: str, hints: int = 0, detail: str | None = None) -> dict
+def pending(course: Course, *, mark_seen: bool = True, limit: int | None = None) -> list[dict]
+    """Default: all unread records in file order. With limit: newest first; select and mark only returned records under one lock.
+    Hooks preview with mark_seen=False, limit=10; they instruct the agent to call attempts_pending() for complete answers before feedback."""
+def pending_count(course: Course) -> int
+def grade_with_keys(course: Course, unit: str, item_local_id: str, kind: str, answer) -> dict   # {verdict, checker, detail}
+
+# viewer_http.py  [W4]
+def ensure_viewer(course: Course) -> str    # starts server thread if /health on the port isn't this vault+course; returns base URL
+def viewer_url(course: Course, unit: str | None = None) -> str   # http://127.0.0.1:<port>/#/lesson/<unit>
+
+# mathcheck.py  [W2]
+def check(kind: str, answer, expected, *, vars: list[str] | None = None, tol: float | None = None) -> dict
+    """{'ok': bool | None, 'detail': str, 'counterexample'?: dict}. kinds: numeric|vector|matrix|expr|mcq|predict.
+    answer may be a string ('3/2', '[1,-2]', '[[1,0],[2,1]]', 'x^2-1', LaTeX like '\\frac{3}{2}') or JSON value.
+    Symbolically proved equality -> True; counterexample -> False. Finite samples alone never prove identity.
+    Unresolved equality -> None (JSON null), mapped by attempts to verdict pending for tutor review.
+    Unparsable answer -> ok False with detail starting '无法解析'. Never raises for bad user input."""
+def compute(op: str, A, b=None) -> dict      # rref|elim|lu|inv|det|solve|nullspace|rank ; exact rationals; returns {'result':..., 'steps':[...], 'latex':...}
+
+# srs.py  [W2]
+def due_count(study: Study) -> int
+def due(study: Study, limit: int = 20) -> list[dict]
+
+# notes.py  [W2]
+def home_update(study: Study) -> dict
+def moc_regen(course: Course) -> dict
+def get_note(study: Study, id: str) -> dict | None   # read-only lookup by frontmatter id (used by srs; note_get delegates to it)
+```
+
+## MCP tools (bare names; skills reference these names)
+
+| owner | tools |
+|---|---|
+| W1 course.py | `vault_init(root)`, `course_create(id, title, rigor="undergrad", language="zh")`, `course_open(root=None, course=None)`, `course_get(course=None)`, `outline_get()`, `outline_save(yaml_text)`, `progress_update(unit, state=None, anchor=None, step=None, note=None)` |
+| W1 pages.py | `source_ingest(sid, pdf_path, title=None, short=None)`, `source_set_labels(sid, ranges)`, `source_toc(sid, max_level=None)`, `page_resolve(sid, printed=None, pdf=None)`, `page_image(sid, printed=None, pdf=None, count=1, inline=False)` |
+| W1 transcripts.py | `page_text(sid, printed=None, pdf=None, count=1, layer="best")`, `transcript_save(sid, pdf, markdown, model)`, `transcript_status(sid, printed_from, printed_to)`, `text_search(query, sid=None, regex=False, limit=20)` |
+| W4 lessons.py | `lesson_save(unit, markdown, keys=None, mode="replace")`, `lesson_get(unit)` |
+| W4 attempts.py | `attempt_record(unit, item, kind, answer, expected=None, hints=0, verdict=None, detail=None)`, `attempts_pending()` |
+| W2 mathcheck.py | `math_check(kind, answer, expected, vars=None, tol=None)`, `math_compute(op, A, b=None)` |
+| W2 notes.py | `note_upsert(kind, id, title, fields=None, sections=None, cites=None, expected_sha=None)`, `note_get(id)`, `note_find(query, kind=None, limit=20)`, `moc_regen()`, `home_update()`, `log_append(markdown, unit=None)` |
+| W2 srs.py | `srs_add(note, types=["explain"])`, `srs_due(limit=10)`, `srs_review(card, rating)` |
+
+`course_get` returns `{root, course:{id,title,rigor,language,materials}, units:[...get_units], bookmark, due:int, pending:int, invalid:[{file, errors}], viewer:url|None}`.
+
+## Lesson Markdown
+
+- Standard Markdown + GFM + `$...$` / `$$...$$` math. `\(...\)` and `\[...\]` are lint **errors**.
+- Citations: `[§2.3 p.78](cite:<sid>/<printed>)` — printed page label. Lint: sid must be a course material, printed must resolve; outside the unit's page range is a **warning**.
+- Widgets: fenced block, info string `widget:<type>`, body = one JSON object validated by `schemas/widgets/<type>.schema.json`:
+  ````
+  ```widget:quiz
+  {"v":1,"id":"q1","prompt":"$2x=3$，$x$=?","kind":"numeric"}
+  ```
+  ````
+  Widget `id`s are unique within a lesson. A `quiz` (non-text) or graded `predict` needs `keys.items[id]`; missing key = lint **error** for quiz, fine for predict.
+- Headings: `## ` steps. A bookmark `anchor` is the exact heading text (without `#`s); the viewer scrolls to the heading whose text equals it.
+- `lesson_save(mode="append")` appends a new section to the existing lesson (and merges keys); the combined lesson is validated; on errors nothing is written.
+
+## Viewer HTTP API (W4 implements in Python, W3 consumes)
+
+Base `http://127.0.0.1:<course.viewer_port()>`. JSON unless noted. CORS not needed (same origin); dev Vite server proxies `/api` and `/health`.
+
+| method & path | response |
+|---|---|
+| `GET /health` | `{"app":"study-harness","root":"<posix vault>","course":"<id>","version":"0.1.0"}` |
+| `GET /api/course` | `{"course":{"id","title","rigor","materials":[{"id","title","short","type","page_count"}]},"units":[{"id","title","chapter","state","has_lesson","pages":{"sid","printed":[a,b]}}],"bookmark":{...}|null}` |
+| `GET /api/lesson/{unit}` | `{"unit","title","md","mtime"}`; 404 `{"error"}` if no lesson. **Never includes keys.** |
+| `GET /api/resolve/{sid}/{printed}` | `{"sid","printed","pdf","section","label","page_count"}`; 404 if unresolvable |
+| `GET /api/page/{sid}/{pdf}.png` | `image/png` (rendered on demand, cached) |
+| `GET /api/printed/{sid}/{pdf}` | `{"sid","pdf","printed"}` (printed may be null) |
+| `GET /api/events` | `text/event-stream`. Events: `lesson` `{"unit","mtime"}` when a lesson file changes; `progress` `{"bookmark", "units"}` when progress.json changes; `ping` every 15 s. Server polls mtimes every 0.5 s. |
+| `POST /api/attempt` | body `{"unit","item","kind","answer"}` (`item` = widget id, local to the unit) → `{"verdict":"correct|incorrect|partial|pending","detail":str|null}`. Never returns the expected answer. Records via `attempts.record(..., via="viewer")`. |
+| `GET /` and `/assets/*` | static files from `harness/viewer/dist` (SPA, hash routing `#/lesson/<unit>`, `#/outline`) |
+
+Attempt `answer` shapes: numeric/expr → string; vector → array of strings; matrix → array of arrays of strings; mcq → string or array of choice ids; text/predict(text) → string; elimination (rowreduce submit) → `{"ops":[{"op":"eliminate","i":2,"j":1,"l":"2"}...],"result":[[...]]}`; lincomb2d submit → kind `vector`, answer = coefficient values as strings.
+
+## Notes (W2)
+
+- `vault.yaml` folders map kinds → folder. File name = `sanitize_filename(title) + ".md"`. Lookup by frontmatter `id` (scan the mapped folders; cache by mtime).
+- Frontmatter keys (flat, Obsidian Bases-friendly): `id, kind, title, aliases, courses, cites, status (skeleton|drafted|understood|mastered), understanding (empty|submitted|reviewed), understand, compute, prove (0–5 ints), updated` + kind-specific: concept/theorem/definition `prereqs`; method/exercise `uses, source_problem, difficulty, answer_check`; connection/extension/application `links, origin (my-question|ai-suggested|other-source)`.
+- Body sections are `## ` headings. Template order for concept-like kinds: `一句话直觉, 形式定义, 最小例子与反例, 证明要点 (theorem only), 我容易误解的点, 我的理解, AI 审阅, 相关链接, 出处`; method: `适用场景, 步骤, 易错点, 典型题, 我的理解, AI 审阅, 相关链接, 出处`; exercise: `题目, 我的解答, 参考解, 错因, 涉及概念, AI 审阅, 出处` (here `我的解答` is the protected user section); connection-like: `联系, 应用, 历史, 延伸阅读, 我的理解, AI 审阅, 出处`.
+- **Protected sections** `我的理解` and `我的解答` are user-only: never modified once the file exists (byte-exact). New notes get the heading plus `%% 用自己的话写…… %%`.
+- `cites=[{"sid","printed"}]` → frontmatter `cites` = list of `labels.obsidian_link(...)` strings and an auto-generated `出处` section.
+- `expected_sha` (sha256 of the whole file as read by `note_get`) mismatch → ToolError with the current sha; merge semantics otherwise (only provided sections/fields change; user-added sections and order are preserved).
+
+---
+
+# v0.2 — multi-course vault, shared library, explore, cross-material planning
+
+This section **supersedes** the earlier text wherever they conflict. Owners: W1 core, W2 viewer/hooks/notes, W3 knowledge map, W4 viewer frontend. Already done by the parent (do not rewrite): `context.py`, `schemas/state/{course,index,outline,progress,map,question}.schema.json`, `tests/conftest.py` (fixture material is now at `.study/library/demo-book/index.json`), `server.py` MODULES (adds `migrate`, `materialmap`, `concepts`, `explore`).
+
+## Vault layout 2
+
+```
+.study/
+  vault.yaml            # + viewer: {port: 4698}  (vault-level; one viewer per vault)
+  state.json            # {"last": "<course id>"}  (legacy key "active" is read as last)
+  srs.json srs-log.jsonl questions.jsonl
+  library/<sid>/        # shared materials: index.json text/ ocr/ cache/ map.yaml sizes.json
+  <course>/             # course.yaml outline.yaml progress.json attempts.jsonl sessions.jsonl lessons/
+  explore/              # built-in course, course.yaml kind: explore; one unit per topic
+```
+Reserved course ids: `library`, `explore` (`explore` is created only by `course.ensure_explore`). A layout-1 vault (materials under `.study/<course>/materials/<sid>/`) still works through path fallback in `Study.material_dir`; `vault_upgrade` moves it to layout 2.
+
+## context (done)
+
+- `Study`: `library_dir, material_dir(sid), index_json(sid), text_dir(sid), ocr_dir(sid), cache_dir(sid), map_yaml(sid), questions_jsonl, material_ids(), index(sid)` (ToolError if missing), `material(sid) -> {id,type,title,short,pdf}` (library metadata; title/short from index.json, else from any course.yaml), `material_courses(sid), layout() -> 1|2, course_ids(include_explore=True), last_id(), active_id(), set_active(cid), course(cid=None), viewer_port()`.
+- `Course`: material path methods delegate to the library; `material(sid)` returns library metadata for ANY library material (ToolError only if not in the library); `attached(sid)` = listed in this course.yaml; `kind` ('course'|'explore'), `is_explore`; `viewer_port()` = vault port.
+- Current course: explicit arg > this process's `set_active` > state.json `last` > the only regular course. `course_open(course=...)` must call `study.set_active`. Hooks (separate processes) only see state.json `last`.
+- `context.EXPLORE_ID = "explore"`, `context.RESERVED_IDS`, `context.default_port(course_id)` (layout-1 port, used only by migration).
+
+## Schema changes (done)
+
+- course.yaml: `kind: course|explore`; `viewer` deprecated (ignored).
+- index.json: optional `title`, `short` (ingest writes them).
+- outline unit: id pattern `^[a-z][0-9A-Za-z.\-]*$`; only `id,title` required (`pages` optional); new `mode: learn|bridge|check|skip` (skip ⇒ `skip_reason` required), `requires_concepts: [note id]`, `question` (explore), `related: [{course, unit}]`. Outline-level `skipped: [{sid, section?, printed?, reason}]`.
+- progress bookmark step adds `diagnostic`, `explore`.
+- new `map` (`.study/library/<sid>/map.yaml`): `{v, sid, sections:[{id, title, printed|pdf:[a,b], kind: core|example|application|exercise|review|appendix|aside, concepts:[id], uses?:[id], level?, note?}]}`.
+- new `question` (line of questions.jsonl): `{id, at, text, status: open|done|dropped, course?, unit?, closed?, topic?, note?}`.
+
+## W1 — core (course.py, pages.py, transcripts.py, lint.py, migrate.py; lessons.py only if needed)
+
+- Materials are library-level. Every page/transcript/search tool accepts any library sid (no "attached to course" requirement). `text_search(query, sid=None, regex=False, limit=20, scope="course")`: scope `course` = current course's attached materials, `all` = whole library.
+- `source_ingest(sid, pdf_path, title=None, short=None)`: writes into `.study/library/<sid>/` (index has title/short) and attaches to the current course. Same sid + same sha256 already in library ⇒ no re-extraction, just attach (+ update title/short if given). Same sid, different sha ⇒ ToolError (choose another sid).
+- `source_attach(sid)` attaches an existing library material to the current course; `source_list()` → `{materials:[{id,title,short,page_count,transcribed:int,courses:[id],has_map:bool}]}`.
+- Parent already added to course.py (W1 keeps the signatures): `ensure_explore(study) -> Course` and `course_summaries(study) -> list[{id,title,kind,units_total,units_done,bookmark,next_ready,pending,recent}]` (shared by `course_list`, `/api/courses`, `home_update`; W1 must make `get_units` tolerate units without `pages`).
+- `ensure_explore` idempotently creates `.study/explore/` (course.yaml `{v:1,id:explore,title:自由探索,kind:explore,language:zh,rigor:undergrad,materials:[],created}`, empty progress). The outline schema has `units minItems 1`: write no outline.yaml until the first topic (explore code tolerates a missing outline). `vault_init` calls it. `course_create` rejects reserved ids; it sets this process's current course.
+- `course_list()` → `{last, current, courses:[{id,title,kind,units_total,units_done,bookmark,next_ready:{id,title}|None,pending:int}]}` (explore included, kind marks it).
+- `course_get(course=None)` additionally returns `kind`, `others:[{id,title,kind,bookmark}]` (other courses, brief), `upgrade_needed: bool` (layout 1), and keeps `viewer` = `viewer_http.viewer_url(course)` after `ensure_viewer`.
+- outline_save: material sids in `pages`/`extra_sources`/`skipped` must exist in the library (not necessarily attached). `mode: skip` units count as satisfied prereqs (in `get_units` state computation and in `update_progress` unlocking; also unlock dependents when an outline is saved whose prereqs are all done-or-skip). `get_units` items add `mode` (default learn) and keep `pages` only when present. Explore course: outline may be missing.
+- lint cites: sid must exist in the library (error otherwise). Explore lessons: no range warning. Regular lessons: out-of-unit-range warning as before; unit sources are `pages` + `extra_sources`.
+- `migrate.py`: `def upgrade_vault(study) -> dict` + tool `vault_upgrade()`. Idempotent, holds file locks, never touches notes outside `.study/`: (0) copy `.study` (excluding `*/cache/`) to `<vault>/.study-backup/<timestamp>/` (Obsidian hides dot folders) and return its path; (1) move each `.study/<course>/materials/<sid>/` to `.study/library/<sid>/` (if the library target exists with the same sha256: merge missing files from legacy then remove the legacy dir; different sha ⇒ report conflict, leave both); add `title`/`short` into index from course.yaml; (2) if vault.yaml has no `viewer.port`, pin the old one: the `viewer.port` of the last/only course.yaml, else `context.default_port(last or first course id)`; (3) `ensure_explore`; (4) state.json `active`→`last`; (5) return `{backup, moved:[sid], merged:[...], conflicts:[...], port, explore_created: bool}`. Must preserve vault.yaml formatting/other keys (load+dump via store yaml helpers is fine).
+
+## W2 — viewer HTTP, attempts, hooks, notes, scripts/serve_viewer.py
+
+One viewer per vault on `study.viewer_port()`. `ensure_viewer(course_or_study) -> base` (`http://127.0.0.1:<port>`), reuse if `/health` app+root match. `viewer_url(course, unit=None)` → `http://127.0.0.1:<port>/c/<course id>/` or `.../c/<course>/#/lesson/<unit>` (unit percent-encoded).
+
+HTTP (JSON):
+
+| path | response |
+|---|---|
+| `GET /health` | `{"app":"study-harness","root":posix,"version":"0.2.0"}` |
+| `GET /` , `/c/{course}/` | viewer index.html (`/c/{course}` without slash → 307 to slash); unknown course → 404 page |
+| `GET /assets/{path}`, `/c/{course}/assets/{path}` | built assets (Vite `base: './'` makes them relative) |
+| `GET /api/courses` | `{"last":id|null,"due":int,"questions_open":int,"courses":[{"id","title","kind","units_total","units_done","bookmark","next_ready":{"id","title"}|null,"pending":int,"recent":[{"id","title"}] (explore: latest 5 topics)}]}` |
+| `GET /api/materials/{sid}` and `/c/{course}/api/materials/{sid}` | `{"sid","title","short","page_count","printed":[label|null per page, index 0 = PDF page 1],"sizes":[[w,h] in PDF points per page]}` (sizes cached in `library/<sid>/sizes.json`, computed with pypdfium2 under the pages module PDFium lock) |
+| `GET /api/page/{sid}/{pdf}.png`, `/api/resolve/{sid}/{printed}`, `/api/printed/{sid}/{pdf}` and the same under `/c/{course}/api/...` | as v0.1, any library material |
+| `GET /c/{course}/api/course` | as v0.1 `/api/course` + `"kind"`; materials = attached materials |
+| `GET /c/{course}/api/lesson/{unit}` | as v0.1 |
+| `GET /c/{course}/api/attempts/{unit}` | `{"items":{"<local id>":{"answer":<latest viewer answer, else latest answer>,"verdict","detail":str|null,"at":<latest record at>,"count":<number of viewer submissions>,"reviewed":bool (latest record via chat)}}}`. Never reads keys. |
+| `POST /c/{course}/api/attempt` | as v0.1 |
+| `GET /c/{course}/api/events` | SSE `lesson {unit,mtime}`, `progress {bookmark,units}`, `attempts {units:[id]}` (attempts.jsonl grew; units of the new rows), `ping` |
+
+Old root paths `/api/course`, `/api/lesson/*`, `/api/attempt`, `/api/events` are removed (the frontend uses relative `api/...`).
+
+- attempts.py: `def latest_by_item(course, unit) -> dict` (the `items` object above). `attempts_pending(course=None)`: course id optional (default current course).
+- hooks_cli: session-start lists every course (explore summarized: topic count, open questions) with bookmark one-liners, due cards, pending viewer attempts per course, the last-used course, and tells the agent to confirm which course this conversation continues and call `course_open(course=...)` before teaching. prompt-submit previews pending attempts across all courses labeled with the course id (still non-consuming) and instructs `attempts_pending(course=<id>)`. Keep hooks light (no MCP/heavy imports) and tolerant of layout 1 and 2.
+- notes: `home_update(study)` shows every regular course (title, done/total, bookmark position + note, `[继续](viewer_url)`, next ready unit), an explore section (recent topics, open questions count), due reviews. `note_upsert(..., cites=None, cites_mode="merge")`: merge = union with existing cites (stable order); `replace` = old behavior; the `出处` section is regenerated from the resulting list. `_resolve_cites` accepts any library material. Placement order (not auto-created) adds `记号与材料对照` right before `相关链接` for concept-like kinds. MOC/home links use the new viewer URL.
+- `scripts/serve_viewer.py <vault>`: vault-level viewer (no course argument needed).
+
+## W3 — knowledge map (materialmap.py, concepts.py, explore.py + tests)
+
+- `material_map_get(sid)` → `{sid, map: dict|None, yaml: str, sections: int}`; `material_map_save(sid, yaml_text)` → `{ok, errors, warnings, sections}`: schema `map`; ids unique; ranges inside the material (printed resolvable via labels, in order); overlapping ranges = warning; writes `study.map_yaml(sid)` under its lock.
+- `outline_coverage(sid=None)` for the current course: for each material referenced by the outline (or just `sid`) that has a map, classify every map section: `covered` (overlaps a unit's `pages`/`extra_sources` range; list `[{unit, mode}]`), `skipped` (outline `skipped` by section id or range), `unassigned`. Return `{materials:[{sid, sections:[{id,title,printed|pdf,kind,status,units}]}], summary:{covered,skipped,unassigned}, no_map:[sid]}`.
+- `concept_status(concepts=None, query=None, limit=50)`: concept ids from the list, or matched by note id/title/alias substring for `query`, or (neither) all concepts found in notes, maps and outlines (capped by limit). For each: `{id, note:{title,path,kind,status,understanding,understand,compute,prove}|None, srs:[{card,type,due,stability,difficulty,reps,lapses,last_review}], units:[{course,unit,title,state,mode}]` (outline units whose `concepts` include it, all courses), `materials:[{sid,section,title,printed|pdf,kind}]` (maps whose concepts include it), `used_by:[{sid,section}]` (maps whose uses include it), `evidence:{attempts,correct,partial,incorrect,pending,last_at}` (attempts in units listing the concept, all courses; count each item's latest record only)`}`. Read-only, never raises for a missing note.
+- explore.py (uses `course.ensure_explore`): `topic_create(title, question, concepts=None, related=None)` appends a unit `{id: "t-YYYYMMDD-N", title, chapter: "自由探索", question, concepts, related}` to the explore outline (bypass `outline_save` page checks; still schema-valid), marks it active with bookmark step `explore`, sets this process's current course to explore, returns `{unit, course: "explore", url}`. `question_add(text, course=None, unit=None)`, `question_list(status="open", limit=50)`, `question_close(id, status="done", topic=None, note=None)`; questions.jsonl under its lock; schema `question`.
+
+## W4 — viewer frontend
+
+- Routing: pathname `/c/<course>/` = course app; `/` = home (courses from `/api/courses`); `/` with a legacy hash `#/lesson/<u>` or `#/outline` → `location.replace('/c/<last>/' + hash)`. All course API calls are relative (`api/...`), so they resolve under `/c/<course>/`. Header links back to the home ("全部课程").
+- Source pane: wide screens (≥ 1000 px): pane docked on the right, fixed below the header, own vertical scroll; lesson keeps using window scroll (existing follow/scroll-restore logic unchanged) with right margin = pane width; draggable divider, width persisted (localStorage). Narrow: overlay drawer. Continuous vertical scroll of all pages of the material: placeholder heights from `sizes` (cropped images differ slightly; allow reflow), images only near the viewport, label per page `p.<printed> · PDF <n>`, current-page indicator, jump box (printed page, or `#<pdf>`), zoom (fit/125/150/200), material switcher (attached + cited), header toggle "原书". Clicking a cite chip opens/keeps the pane, scrolls to the page and highlights it briefly; last page per sid remembered. Esc closes the overlay; in docked mode Esc closes only when focus is inside the pane.
+- Submission restore: LessonView fetches `api/attempts/<unit>` with the lesson and again on SSE `attempts` events that include the unit; widgets read their entry from context. quiz: input restored from answer + verdict + "已提交 N 次" + time; predict: locked/revealed with the chosen answer; rowreduce: replay ops (fallback: show saved result matrix); lincomb2d: coefficients restored. Restored state must NOT auto-resubmit (lincomb hit / rowreduce done). Later server updates (e.g. tutor review in chat) update the verdict display but never overwrite text the learner is editing. Show "导师审阅" when `reviewed`.
+
+## Page labels with prefixes (parent, labels.py)
+
+Multi-volume scans restart numbering, so a label range may carry `prefix` (index schema: pattern `^[0-9A-Za-z]+-$`): `{"pdf":[551,1221],"style":"arabic","start":1,"prefix":"2-"}` gives printed labels `2-1 … 2-671`; `cite:<sid>/2-45` cites one unambiguously. Printed labels are always strings in tool output. Outline `pages` / `extra_sources` / `skipped` and map sections take `printed: [a, b]` (integers or label strings) or `pdf: [a, b]`; `exercises[].printed` is int or string. Compare and iterate ranges only through `labels.resolve_range(index, source) -> (lo_pdf, hi_pdf)` (ValueError when invalid or reversed), never through `range()` over printed values. A PDF without any text layer (scan without OCR) must ingest: labels all `none`, empty TOC entries except bookmarks, and a warning that labels/TOC have to be read from page images and set with `source_set_labels`.
+

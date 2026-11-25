@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "study/state/progress",
+  "title": "progress.json",
+  "type": "object",
+  "required": [
+    "v",
+    "units"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "bookmark": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "unit",
+            "at"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unit": {
+              "type": "string"
+            },
+            "anchor": {
+              "type": "string",
+              "description": "Exact text of a lesson heading (without leading #)"
+            },
+            "step": {
+              "enum": [
+                "warmup",
+                "intuition",
+                "reading",
+                "formal",
+                "worked",
+                "guided",
+                "solo",
+                "feynman",
+                "wrapup",
+                "diagnostic",
+                "explore"
+              ]
+            },
+            "at": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "units": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "locked",
+              "ready",
+              "active",
+              "done"
+            ]
+          },
+          "lesson": {
+            "type": "string"
+          },
+          "started": {
+            "type": "string"
+          },
+          "done": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+[project]
+name = "study-harness"
+version = "0.1.0"
+description = "MCP server + viewer backend for the back_to_basics study harness"
+requires-python = ">=3.12,<3.14"
+license = "MIT"
+dependencies = [
+  "mcp>=2.3,<3",
+  "pypdfium2>=4.30",
+  "pillow>=11",
+  "sympy>=1.13",
+  "lark>=1.2",
+  "fsrs>=6",
+  "jsonschema>=4.23",
+  "ruamel.yaml>=0.18",
+  "starlette>=0.40",
+  "uvicorn>=0.30",
+  "markdown-it-py>=3,<5",
+]
+
+[project.scripts]
+study-mcp = "study_harness.server:main"
+study-hook = "study_harness.hooks_cli:main"
+study-sync = "study_harness.vault_sync:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "hypothesis>=6.100", "httpx>=0.27"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/study_harness"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

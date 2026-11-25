@@ -1,0 +1,20 @@
+export interface Bookmark { unit: string; anchor?: string; at?: string; note?:string; step?:string }
+export interface Unit { id: string; title: string; chapter: string; state: 'done'|'active'|'ready'|'locked'; has_lesson: boolean; pages?: {sid:string; printed:[string|number,string|number]} }
+export interface CourseData { course: { id:string; title:string; materials:{id:string; title:string; short?:string; page_count:number}[] }; units:Unit[]; bookmark:Bookmark|null }
+export interface Lesson { unit:string; title:string; md:string; mtime:number|string }
+export interface Verdict { verdict:'correct'|'incorrect'|'partial'|'pending'; detail:string|null }
+interface Base { v:1; id:string }
+export interface Lincomb extends Base { title?:string; vectors:{name:string; value:[number,number]}[]; coeffs?:{name?:string; min?:number; max?:number; step?:number; value?:number}[]; target?:[number,number]; showSpan?:boolean; range?:number; submit?:boolean }
+export interface Rowreduce extends Base { title?:string; A:(string|number)[][]; b?:(string|number)[]; goal?:'upper'|'rref'; allow?:('eliminate'|'swap'|'scale')[]; showMultipliers?:boolean; submit?:boolean }
+export interface Choice { id:string; text:string }
+export interface Predict extends Base { prompt:string; kind:'mcq'|'numeric'|'text'; choices?:Choice[]; reveal:string }
+export interface Quiz extends Base { prompt:string; kind:'numeric'|'vector'|'matrix'|'expr'|'mcq'|'text'; choices?:Choice[]; multi?:boolean; placeholder?:string }
+export interface WidgetMap { lincomb2d:Lincomb; rowreduce:Rowreduce; predict:Predict; quiz:Quiz }
+export type WidgetType = keyof WidgetMap;
+
+export interface AttemptEntry extends Verdict { answer:unknown; at:string; count:number; reviewed:boolean }
+export interface Attempts {items:Record<string,AttemptEntry>}
+export interface Material {id:string;title:string;short?:string;page_count?:number}
+export interface MaterialPages {sid:string;title:string;short?:string;page_count:number;printed:(string|number|null)[];sizes:[number,number][]}
+export interface CourseSummary {id:string;title:string;kind:'course'|'explore';units_total:number;units_done:number;bookmark:Bookmark|null;next_ready:{id:string;title:string}|null;pending:number;recent:{id:string;title:string}[]}
+export interface Courses {last:string|null;due:number;questions_open:number;courses:CourseSummary[]}
