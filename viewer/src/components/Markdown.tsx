@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { headingId, parseCite, urlTransform } from '../lib/markdown';
+import { headingId, nodeHref, parseCite, parseNodeLink, urlTransform } from '../lib/markdown';
 import { Widget } from '../widgets/Widget';
 interface MdNode { type?:string; value?:string; children?:MdNode[]; data?:{hProperties?:Record<string,string>} }
 function plain(node:MdNode):string {return node.value??node.children?.map(plain).join('')??'';}
@@ -15,7 +15,8 @@ function headingIds() {return (tree:MdNode) => {
 };}
 export const LessonContext=createContext<{unit:string; openCite:(sid:string,printed:string)=>void}>({unit:'',openCite:()=>{}});
 function CiteLink({href,children}:ComponentProps<'a'>) {
-  const {openCite}=useContext(LessonContext);const cite=parseCite(href??'');
+  const {openCite}=useContext(LessonContext);const cite=parseCite(href??''),node=parseNodeLink(href??'');
+  if(node!==null)return <a className="node-link" href={nodeHref(node)}>{children}</a>;
   return cite?<button type="button" className="page-chip" onClick={()=>openCite(cite.sid,cite.printed)} title="打开教材页">{children}</button>:<a href={href}>{children}</a>;
 }
 const components:Components={

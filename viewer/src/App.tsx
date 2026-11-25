@@ -5,11 +5,19 @@ import { LessonContext } from './components/Markdown';
 import { LessonView } from './components/LessonView';
 import { OutlineView } from './components/OutlineView';
 import { HomeView } from './components/HomeView';
+import { NodeView } from './components/NodeView';
+import { nodeFromHash } from './lib/nodes';
 import { PagePanel, clampPaneWidth, readPaneWidth } from './components/PagePanel';
 function unitFromHash(hash:string):string|null {try {return /^#\/lesson\/([^/]+)$/.test(hash)?decodeURIComponent(hash.slice('#/lesson/'.length)):null;}catch{return null;}}
 function navigate(unit:string){window.location.hash=`/lesson/${encodeURIComponent(unit)}`;}
 export default function App() {
-  return /^\/c\/[^/]+\/$/.test(window.location.pathname)?<CourseApp/>:<HomeView/>;
+  return /^\/c\/[^/]+\/$/.test(window.location.pathname)?<CourseApp/>:<RootApp/>;
+}
+export function RootApp() {
+  const [hash,setHash]=useState(window.location.hash);
+  useEffect(()=>{const change=()=>setHash(window.location.hash);window.addEventListener('hashchange',change);return ()=>window.removeEventListener('hashchange',change);},[]);
+  const node=nodeFromHash(hash);
+  return node!==null?<NodeView key={node} id={node}/>:<HomeView/>;
 }
 export function CourseApp() {
   const [data,setData]=useState<CourseData|null>(null),[error,setError]=useState(''),[hash,setHash]=useState(window.location.hash),[follow,setFollow]=useState(true),[connected,setConnected]=useState(false),[revision,setRevision]=useState<Record<string,number>>({}),[citation,setCitation]=useState<{sid:string;printed:string}|null>(null);

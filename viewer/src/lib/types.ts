@@ -18,3 +18,9 @@ export interface Material {id:string;title:string;short?:string;page_count?:numb
 export interface MaterialPages {sid:string;title:string;short?:string;page_count:number;printed:(string|number|null)[];sizes:[number,number][]}
 export interface CourseSummary {id:string;title:string;kind:'course'|'explore';units_total:number;units_done:number;bookmark:Bookmark|null;next_ready:{id:string;title:string}|null;pending:number;recent:{id:string;title:string}[]}
 export interface Courses {last:string|null;due:number;questions_open:number;courses:CourseSummary[]}
+export type NodeStatus='seed'|'placed'|'sprout';
+export interface FragmentRow {id:string;title:string;status:NodeStatus;domain:string|null;captured:string|null;preview:string}
+export interface Fragments {fragments:FragmentRow[];pending:number}
+export interface NodeLink {id?:string;title:string;kind?:string;why?:string;missing?:boolean}
+export interface NodeDetail {id:string;kind:string;title:string;aliases:string[];path:string;status:NodeStatus|null;domain:string|null;captured:string|null;fragment:{raw:string;draft:string;question:string}|null;md:string;links_out:NodeLink[];links_in:NodeLink[]}
+export interface CaptureResult {id:string;status:NodeStatus;hints:{id:string;title:string}[]}

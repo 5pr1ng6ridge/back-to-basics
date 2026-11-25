@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -275,7 +276,7 @@ def note_markdown(g: Graph, node: Node) -> str:
     def replace(match: re.Match) -> str:
         shown, target, _ = g.wikilink(match[2])
         if target is not None:
-            return f"[{_escape_link_text(shown)}](node:{target.id})"
+            return f"[{_escape_link_text(shown)}](node:{quote(target.id, safe='')})"
         return shown
 
     return _WIKILINK.sub(replace, body).strip() + "\n"
