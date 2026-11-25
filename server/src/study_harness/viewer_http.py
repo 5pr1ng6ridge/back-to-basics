@@ -88,6 +88,13 @@ def viewer_url(course, unit: str | None = None) -> str:
     return base + "#/lesson/" + quote(unit, safe="") if unit else base
 
 
+def node_url(study, id: str) -> str:
+    """书桌节点页地址（库级，不带课程前缀）。"""
+    host = study.viewer_host()
+    url_host = "127.0.0.1" if _is_wildcard_host(host) else _format_host(host)
+    return f"http://{url_host}:{study.viewer_port()}/#/node/" + quote(id, safe="")
+
+
 def _units(course) -> list[dict]:
     from .course import get_units
     return get_units(course)
@@ -375,6 +382,48 @@ def create_app(course_or_study) -> Starlette:
                                 "<pre>cd harness/viewer &amp;&amp; npm install &amp;&amp; npm run build</pre></html>")
         return JSONResponse({"error": "文件不存在。"}, status_code=404)
 
+    def fragments_get(request):
+        from . import nodes
+        try:
+            limit = int(request.query_params.get("limit", "20"))
+        except ValueError:
+            return JSONResponse({"error": "limit 须为整数。"}, status_code=400)
+        try:
+            return JSONResponse(nodes.fragment_list(study, max(0, min(limit, 200))))
+        except Exception:
+            log.exception("碎片列表读取失败")
+            return JSONResponse({"error": "碎片列表暂时无法读取。"}, status_code=500)
+
+    async def capture_post(request):
+        from mcp.server.mcpserver.exceptions import ToolError
+        from . import nodes
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "请求须为 JSON。"}, status_code=400)
+        text = body.get("text") if isinstance(body, dict) else None
+        try:
+            result = await run_in_threadpool(nodes.capture_fragment, study, text, "desk")
+        except ToolError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except TimeoutError:
+            return JSONResponse({"error": "碎片正在被另一个操作写入，请稍后再试。"}, status_code=503)
+        try:
+            found = await run_in_threadpool(nodes.hints, study, text, result["id"])
+        except Exception:
+            found = []  # 提示只是附带信息，失败不影响已存下的碎片
+        return JSONResponse({"id": result["id"], "status": result["status"], "hints": found})
+
+    def node_get(request):
+        from . import nodes
+        try:
+            return JSONResponse(nodes.node_detail(study, request.path_params["id"]))
+        except KeyError:
+            return JSONResponse({"error": "找不到这个节点。"}, status_code=404)
+        except Exception:
+            log.exception("节点读取失败")
+            return JSONResponse({"error": "节点暂时无法读取。"}, status_code=500)
+
     def course_redirect(request):
         course = request_course(request)
         target = f"/c/{quote(course.id, safe='')}/"
@@ -382,7 +431,9 @@ def create_app(course_or_study) -> Starlette:
             target += "?" + request.url.query
         return RedirectResponse(target, status_code=307)
 
-    routes = [Route("/health", health), Route("/api/courses", courses_get)]
+    routes = [Route("/health", health), Route("/api/courses", courses_get),
+              Route("/api/fragments", fragments_get), Route("/api/capture", capture_post, methods=["POST"]),
+              Route("/api/node/{id}", node_get)]
     for prefix in ("", "/c/{course}"):
         routes.extend([
             Route(prefix + "/api/materials/{sid}", material_get),

@@ -108,6 +108,56 @@ def _study(root: Path) -> SimpleNamespace:
     return SimpleNamespace(root=root, study_dir=root / ".study", srs_json=root / ".study" / "srs.json")
 
 
+_FRONT = re.compile(r"\A(?:\ufeff)?---[^\S\r\n]*\r?\n(.*?)^---[^\S\r\n]*(?:\r?\n|$)", re.S | re.M)
+_RAW_HEAD = re.compile(r"^## 原文[^\S\r\n]*\r?\n\s*", re.M)
+_RAW_FENCED = re.compile(r"(`{3,})capture\r?\n(.*?)\r?\n\1[^\S\r\n]*(?:\r?\n|\Z)", re.S)
+_NEXT_HEADING = re.compile(r"^## ", re.M)
+
+
+def _seeds(study) -> list[dict]:
+    """待归位碎片（frontmatter 没有 placed）。只读文件头，不加载 nodes/mcp；出错时当作没有。"""
+    try:
+        config = store.read_yaml(study.study_dir / "vault.yaml", {}) or {}
+        folder = (config.get("folders") or {}).get("fragment") or "05-碎片"
+        directory = (study.root / folder).resolve()
+        if not directory.is_relative_to(study.root.resolve()) or not directory.is_dir():
+            return []
+        rows = []
+        for path in sorted(directory.glob("*.md")):
+            text = store.read_text(path, "")
+            front = _FRONT.match(text)
+            try:
+                fields = store.loads_yaml(front[1]) if front else None
+            except Exception:
+                continue  # 头部坏掉的文件跳过，不影响其他碎片
+            if not isinstance(fields, dict) or fields.get("kind") != "fragment" or not fields.get("id") or fields.get("placed"):
+                continue
+            body, head = "", _RAW_HEAD.search(text, front.end())
+            if head:
+                fenced = _RAW_FENCED.match(text, head.end())  # 含标题或围栏的原文被包在 capture 围栏里
+                if fenced:
+                    body = fenced[2]
+                else:
+                    end = _NEXT_HEADING.search(text, head.end())
+                    body = text[head.end():end.start() if end else len(text)]
+            rows.append({"id": str(fields["id"]), "captured": str(fields.get("captured") or ""),
+                         "preview": _brief(body.strip(), 80)})
+        rows.sort(key=lambda row: (row["captured"], row["id"]))
+        return rows
+    except Exception:
+        return []
+
+
+def _seed_notice(study) -> list[str]:
+    seeds = _seeds(study)
+    if not seeds:
+        return []
+    lines = [f"有 {len(seeds)} 条待归位碎片（学习者在书桌随手存下的）。在不打断当前步骤的时机，按 capture 流程调用 nodes 和 place "
+             "归位，再用一两句话告诉学习者每条连到了哪里。最早的几条："]
+    lines += [json.dumps({"id": row["id"], "preview": row["preview"]}, ensure_ascii=False) for row in seeds[:5]]
+    return ["\n".join(lines)]
+
+
 def _status(study, courses: list[dict]) -> list[str]:
     """每门课的书签与待办；会话开始的提示和 Memoh 每轮的状态共用。"""
     questions_open = sum(q.get("status") == "open" for q in store.read_jsonl(study.study_dir / "questions.jsonl"))
@@ -127,7 +177,7 @@ def _status(study, courses: list[dict]) -> list[str]:
         else:
             text += " 尚无学习书签。"
         parts.append(text)
-    parts.append(f"到期复习卡片：{_due(study)}；开放问题：{questions_open}。")
+    parts.append(f"到期复习卡片：{_due(study)}；开放问题：{questions_open}；待归位碎片：{len(_seeds(study))}。")
     return parts
 
 
@@ -167,7 +217,7 @@ def handle(event: str, data: dict) -> dict | None:
                  *_status(study, courses), *_sync_notices(study, repeat=True)]
         return _context("SessionStart", "\n".join(parts))
     if event == "prompt-submit":
-        text = _pending(courses, _sync_notices(study))
+        text = _pending(courses, [*_seed_notice(study), *_sync_notices(study)])
         return _context("UserPromptSubmit", text) if text else None
     if event == "session-end" and last:
         sessions = study.study_dir / last / "sessions.jsonl"
@@ -291,7 +341,7 @@ def handle_memoh(event: str, data: dict) -> dict | None:
         return None
     if event == "UserMessageReceived":
         study = _study(root)
-        text = _pending(_courses(study), _sync_notices(study))
+        text = _pending(_courses(study), [*_seed_notice(study), *_sync_notices(study)])
         return {"append_context": text} if text else None
     if event == "TurnEnd":
         vault_sync.request(root)

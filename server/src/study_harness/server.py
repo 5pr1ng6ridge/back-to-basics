@@ -20,6 +20,7 @@ INSTRUCTIONS = """\
 学习库可有多门课程，每个对话各自绑定一门：用 course_list() 查看，用 course_open(course=...) 切换；自由提问用 explore 课程。
 引用课本时只写印刷页码（cite:<材料id>/<印刷页>），PDF 页码与 Obsidian 链接由工具生成。
 判题与矩阵计算用 math_check / math_compute，不要心算。
+学习者说「记一下：……」，或提示里有待归位碎片时，用 capture / nodes / place 存下并归位（见 capture skill）。
 """
 
 # Feature modules, in registration order. Missing modules are skipped (useful while developing).
@@ -36,6 +37,7 @@ MODULES = [
     "materialmap",  # material_map_get, material_map_save, outline_coverage
     "concepts",     # concept_status
     "explore",      # topic_create, question_add, question_list, question_close
+    "nodes",        # capture, place, nodes
 ]
 
 
