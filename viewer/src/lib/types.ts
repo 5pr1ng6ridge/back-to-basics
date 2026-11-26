@@ -1,7 +1,7 @@
 export interface Bookmark { unit: string; anchor?: string; at?: string; note?:string; step?:string }
 export interface Unit { id: string; title: string; chapter: string; state: 'done'|'active'|'ready'|'locked'; has_lesson: boolean; pages?: {sid:string; printed:[string|number,string|number]} }
 export interface CourseData { course: { id:string; title:string; materials:{id:string; title:string; short?:string; page_count:number}[] }; units:Unit[]; bookmark:Bookmark|null }
-export interface Lesson { unit:string; title:string; md:string; mtime:number|string }
+export interface Lesson { notes?:{id:string;title:string}[]; unit:string; title:string; md:string; mtime:number|string }
 export interface Verdict { verdict:'correct'|'incorrect'|'partial'|'pending'; detail:string|null }
 interface Base { v:1; id:string }
 export interface Lincomb extends Base { title?:string; vectors:{name:string; value:[number,number]}[]; coeffs?:{name?:string; min?:number; max?:number; step?:number; value?:number}[]; target?:[number,number]; showSpan?:boolean; range?:number; submit?:boolean }
@@ -22,5 +22,5 @@ export type NodeStatus='seed'|'placed'|'sprout';
 export interface FragmentRow {id:string;title:string;status:NodeStatus;domain:string|null;captured:string|null;preview:string}
 export interface Fragments {fragments:FragmentRow[];pending:number}
 export interface NodeLink {id?:string;title:string;kind?:string;why?:string;missing?:boolean}
-export interface NodeDetail {id:string;kind:string;title:string;aliases:string[];path:string;status:NodeStatus|null;domain:string|null;captured:string|null;fragment:{raw:string;draft:string;question:string}|null;md:string;links_out:NodeLink[];links_in:NodeLink[]}
+export interface NodeDetail {vault?:string;lessons?:{course:string;unit:string;title:string}[];id:string;kind:string;title:string;aliases:string[];path:string;status:NodeStatus|null;domain:string|null;captured:string|null;fragment:{raw:string;draft:string;question:string}|null;md:string;links_out:NodeLink[];links_in:NodeLink[]}
 export interface CaptureResult {id:string;status:NodeStatus;hints:{id:string;title:string}[]}

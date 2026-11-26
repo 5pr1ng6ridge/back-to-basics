@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getJson } from '../lib/api';
-import { headingId } from '../lib/markdown';
+import { headingId, nodeHref } from '../lib/markdown';
 import { AttemptsContext } from '../lib/attempts';
 import type { Attempts, Bookmark, Lesson } from '../lib/types';
 import { Markdown } from './Markdown';
@@ -28,5 +28,5 @@ export function LessonView({unit,revision,follow,bookmark,attemptRevision=0}:{un
       else if(scroll.current!==null){window.scrollTo(0,scroll.current);scroll.current=null;}
     });return ()=>cancelAnimationFrame(frame);
   },[lesson,follow,bookmark?.anchor,bookmark?.unit,unit]);
-  return <article className="lesson" aria-busy={loading}>{error&&<p className="load-warning" role="status">{lesson?'更新暂时失败，仍显示上次课文。':'课文暂时无法加载。'} {error}</p>}{attemptError&&<p className="load-warning" role="status">{attemptError}</p>}{lesson?<AttemptsContext value={{...attempts,ready:attemptsReady}}><Markdown text={lesson.md}/></AttemptsContext>:<div className="empty-state">{loading?'正在打开课文…':'这个单元还没有可阅读的课文。'}{!loading&&<p><a href="#/outline">回到课程目录</a></p>}</div>}</article>;
+  return <article className="lesson" aria-busy={loading}>{error&&<p className="load-warning" role="status">{lesson?'更新暂时失败，仍显示上次课文。':'课文暂时无法加载。'} {error}</p>}{attemptError&&<p className="load-warning" role="status">{attemptError}</p>}{lesson?<AttemptsContext value={{...attempts,ready:attemptsReady}}><Markdown text={lesson.md}/>{!!lesson.notes?.length&&<nav className="lesson-notes" aria-label="本节笔记"><strong>本节笔记</strong>{lesson.notes.map(n=><a key={n.id} href={nodeHref(n.id)}>{n.title}</a>)}</nav>}</AttemptsContext>:<div className="empty-state">{loading?'正在打开课文…':'这个单元还没有可阅读的课文。'}{!loading&&<p><a href="#/outline">回到课程目录</a></p>}</div>}</article>;
 }

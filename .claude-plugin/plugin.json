@@ -1,7 +1,7 @@
 {
   "name": "study",
   "displayName": "back_to_basics 学习工具",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "把课本扫描件变成有大纲、有书签、有引用、有互动讲义的自学课程，并沉淀为 Obsidian 知识库",
   "author": { "name": "back_to_basics" },
   "license": "MIT",

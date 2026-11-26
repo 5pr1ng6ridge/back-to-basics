@@ -44,7 +44,7 @@ description: 自由探索：不属于任何课程大纲的提问、延伸思考�
 
 ## 4. 沉淀到知识库
 
-- 探索得到的结论写成 `30-衍生与拓展` 的 `connection` / `extension` / `application` 笔记：
+- 探索得到的结论按所属学科归档为 `connection` / `extension` / `application` 笔记：
   - `fields.origin` 学习者提问用 `my-question`，你的提议用 `ai-suggested`；
   - `fields.links` 链接相关概念笔记的标题；
   - 「我的理解」留给学习者。
@@ -55,3 +55,5 @@ description: 自由探索：不属于任何课程大纲的提问、延伸思考�
 ## 5. 回到课程
 
 学习者说回去上课时，`course_open(course=<原课程>)`，再按 `teach` 从书签继续。
+
+碎片引出的分支一旦得到可复用结论，用 `note_find` 查重、`note_upsert` 写入知识笔记。传 `fields.source_fragment`（原碎片 id），可传 `fields.domain` 指定学科，否则沿用碎片学科。「证明与推导」写结论成立的理由，「用途」写具体能解决的问题。建议或未解决的问题留在探索清单。

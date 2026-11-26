@@ -110,7 +110,7 @@ def take_notices(root: Path, *, repeat: bool = False) -> list[str]:
         if unseen:
             items = "；".join(f"{e['path']}（{'、'.join(e['sections'])}）" for e in unseen[-5:])
             lines.append(f"同步时检测到受保护段落被直接改写，已从学习者版本恢复：{items}。"
-                         "「我的理解」「我的解答」只能由学习者填写，审阅意见写进「AI 审阅」。")
+                         "「我的理解」「我的解答」只能由学习者填写，审阅意见在对话中反馈。")
             for event in unseen:
                 event["seen"] = True
         if lines:

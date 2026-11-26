@@ -247,3 +247,18 @@ def test_broken_fragment_file_does_not_break_listing(graph_vault):
     assert len(nodes.fragment_list(graph_vault)["fragments"]) == 1
     assert len(hooks_cli._seeds(hooks_cli._study(graph_vault.root))) == 1
     assert notes  # notes module untouched by fragments
+
+
+def test_subject_note_from_fragment(graph_vault):
+    seed = nodes.capture_fragment(graph_vault, "矩阵能撤销吗？")["id"]
+    place_ok(graph_vault, seed)
+    result = notes.note_upsert("connection", "undo-proof", "何时能撤销", fields={"source_fragment": seed},
+                               sections={"证明与推导": "若 B 是逆，则 B(Ax)=x。", "用途": "还原输入。", "AI 审阅": "过时的指令"})
+    assert result["path"] == "知识笔记/理学/数学/何时能撤销.md"
+    got = notes.note_get("undo-proof")
+    assert "AI 审阅" not in got["sections"] and "[[撤销操作]]" in got["sections"]["来源碎片"]
+    assert notes.note_upsert("connection", "undo-proof", "何时能撤销", fields={"source_fragment": seed})["path"] == result["path"]
+    graph = nodes.network(graph_vault)
+    assert any(e["source"] == "undo-proof" and e["target"] == seed for e in graph["edges"])
+    with pytest.raises(ToolError):
+        notes.note_upsert("concept", "bad", "越界", fields={"domain": "../其他"})

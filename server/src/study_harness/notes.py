@@ -17,14 +17,14 @@ from .context import Course, Study
 
 PROTECTED = {"我的理解", "我的解答"}
 _KINDS = {"concept", "theorem", "definition", "method", "exercise", "connection", "extension", "application"}
-_CONCEPT = ["一句话直觉", "形式定义", "最小例子与反例", "我容易误解的点", "我的理解", "AI 审阅", "相关链接", "出处"]
+_CONCEPT = ["一句话直觉", "形式定义", "最小例子与反例", "证明与推导", "用途", "我容易误解的点", "我的理解", "相关链接", "出处"]
 _TEMPLATES = {
     "concept": _CONCEPT, "definition": _CONCEPT,
-    "theorem": _CONCEPT[:3] + ["证明要点"] + _CONCEPT[3:],
-    "method": ["适用场景", "步骤", "易错点", "典型题", "我的理解", "AI 审阅", "相关链接", "出处"],
-    "exercise": ["题目", "我的解答", "参考解", "错因", "涉及概念", "AI 审阅", "出处"],
+    "theorem": _CONCEPT,
+    "method": ["适用场景", "步骤", "证明与推导", "用途", "易错点", "典型题", "我的理解", "相关链接", "出处"],
+    "exercise": ["题目", "我的解答", "参考解", "证明与推导", "用途", "错因", "涉及概念", "出处"],
 }
-_CONNECTION = ["联系", "应用", "历史", "延伸阅读", "我的理解", "AI 审阅", "出处"]
+_CONNECTION = ["联系", "证明与推导", "用途", "历史", "延伸阅读", "我的理解", "出处"]
 _CACHE: dict[Path, tuple[tuple[int, int], dict, str, list[tuple[str, str]]]] = {}
 _FM = re.compile(r"\A(?:﻿)?---[^\S\r\n]*\r?\n(.*?)^---[^\S\r\n]*(?:\r?\n|$)", re.S | re.M)
 _PLACEHOLDER = re.compile(r"%%.*?%%", re.S)
@@ -112,7 +112,7 @@ def _read_note(path: Path):
 
 
 def _all_notes(study: Study):
-    folders = sorted({_folder(study, kind) for kind in _KINDS}, key=str)
+    folders = sorted({_folder(study, kind) for kind in _KINDS} | {_inside(study, "知识笔记")}, key=str)
     seen = set()
     for folder in folders:
         if not folder.is_dir():
@@ -189,7 +189,14 @@ def _resolve_cites(course: Course, cites: list[dict]) -> list[str]:
 def note_upsert(kind: str, id: str, title: str, fields: dict | None = None,
                 sections: dict[str, str] | None = None, cites: list[dict] | None = None,
                 expected_sha: str | None = None, cites_mode: str = "merge") -> dict:
-    study, course = context.get_study(), context.get_course()
+    study = context.get_study()
+    with store.file_lock(study.study_dir / "note-index"):
+        branch = isinstance(fields, dict) and fields.get("source_fragment")
+        course = study.course("explore") if branch and "explore" in study.course_ids() else context.get_course()
+        return _upsert(study, course, kind, id, title, fields, sections, cites, expected_sha, cites_mode)
+
+
+def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sha, cites_mode):
     if cites_mode not in {"merge", "replace"}:
         raise ToolError("cites_mode 须为 merge 或 replace。")
     if kind not in _KINDS or not isinstance(id, str) or not id.strip() or not isinstance(title, str) or not title.strip():
@@ -202,11 +209,31 @@ def note_upsert(kind: str, id: str, title: str, fields: dict | None = None,
         if name.strip() in PROTECTED:
             del requested[name]
             warnings.append(f"已忽略受保护段落「{name}」；请由学习者在 Obsidian 中填写。")
+        elif "".join(name.split()).lower() == "ai审阅":
+            del requested[name]
+            warnings.append("审阅意见请在对话中反馈，需要留存时使用学习日志。")
+    domain = fields.get("domain")
+    if origin := fields.get("source_fragment"):
+        from . import nodes
+        source = nodes.graph(study).by_id.get(str(origin))
+        if source is None or not source.is_fragment:
+            raise ToolError("source_fragment 须为已有碎片的 id。")
+        domain = domain or source.fields.get("domain")
+        if not domain:
+            raise ToolError("请为分支笔记提供 fields.domain。")
+        fields = {**fields, "domain": domain}
+        source_link = nodes._link_target(source)
+    folder = _folder(study, kind)
+    if domain is not None:
+        parts = domain.split("/") if isinstance(domain, str) else []
+        if not 1 <= len(parts) <= 2 or any(not p or paths.sanitize_filename(p) != p for p in parts):
+            raise ToolError("domain 须为安全的学科目录，如 理学/数学。")
+        folder = _inside(study, str(Path("知识笔记").joinpath(*parts)))
     links = _resolve_cites(course, cites) if cites is not None else None
     found = [entry for entry in _all_notes(study) if entry[1].get("id") == id]
     if len(found) > 1:
         raise ToolError("笔记 id 重复；请先修复重复 id。")
-    path = found[0][0] if found else _folder(study, kind) / (paths.sanitize_filename(title) + ".md")
+    path = found[0][0] if found else folder / (paths.sanitize_filename(title) + ".md")
     with store.file_lock(path):
         exists = path.is_file()
         text = store.read_text(path) if exists else ""
@@ -226,6 +253,15 @@ def note_upsert(kind: str, id: str, title: str, fields: dict | None = None,
             else:
                 front.update(links=[], origin="ai-suggested")
             preamble, chunks = f"\n# {title}\n\n", []
+        if exists and path.is_relative_to(_inside(study, "知识笔记")):
+            discipline = path.parent.relative_to(_inside(study, "知识笔记")).as_posix()
+            if discipline != "." and domain and discipline != domain:
+                fields = {**fields, "domain": discipline}
+                warnings.append(f"已有笔记保留原学科 {discipline}。")
+        if origin:
+            previous = _content(dict(chunks).get("来源碎片", "")).strip()
+            sources = list(dict.fromkeys([*previous.splitlines(), source_link]))
+            requested["来源碎片"] = "\n".join(sources)
         current_sha = store.sha256_text(text)
         if expected_sha is not None and (not exists or expected_sha != current_sha):
             raise ToolError(f"笔记已变化；当前 sha={current_sha}。请先 note_get，再用当前 sha 合并更新。")
@@ -436,7 +472,7 @@ def register(mcp: MCPServer) -> None:
     def upsert_tool(kind: str, id: str, title: str, fields: dict | None = None,
                     sections: dict[str, str] | None = None, cites: list[dict] | None = None,
                     expected_sha: str | None = None, cites_mode: str = "merge") -> dict:
-        """创建或合并笔记。cites 使用库内 sid/printed，cites_mode 为 merge（默认并集）或 replace；受保护段落由学习者填写，expected_sha 校验并发。"""
+        """创建或合并笔记。fields.domain 按学科归档，如 理学/数学；fields.source_fragment 继承来源碎片的学科并创建双链。sections 可写「证明与推导」「用途」。cites 使用库内 sid/printed，cites_mode 为 merge（默认并集）或 replace；受保护段落由学习者填写，expected_sha 校验并发。"""
         return note_upsert(kind, id, title, fields, sections, cites, expected_sha, cites_mode)
 
     @mcp.tool(name="note_get")

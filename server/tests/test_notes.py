@@ -214,7 +214,8 @@ def test_optional_notation_section_order(vault, kind):
     assert '记号与材料对照' not in notes.note_get('notation')['sections']
     notes.note_upsert(kind, 'notation', '记号', sections={'记号与材料对照': 'A 与 T'})
     order = list(notes.note_get('notation')['sections'])
-    assert order.index('AI 审阅') < order.index('记号与材料对照') < order.index('相关链接')
+    assert 'AI 审阅' not in order
+    assert order.index('用途') < order.index('记号与材料对照') < order.index('相关链接')
 
 
 def test_home_lists_all_courses_and_explore(vault, course):

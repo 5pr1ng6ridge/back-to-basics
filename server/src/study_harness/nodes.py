@@ -158,9 +158,10 @@ def _norm(value: str) -> str:
 
 
 class Graph:
-    def __init__(self, nodes: list[Node]):
+    def __init__(self, nodes: list[Node], root: Path):
         self.nodes = nodes
         self.by_id = {node.id: node for node in nodes}
+        self._paths = {_norm(node.path.relative_to(root).with_suffix("").as_posix()): node for node in nodes}
         self._titles: dict[str, Node] = {}
         self._aliases: dict[str, Node] = {}
         self._stems: dict[str, Node] = {}
@@ -185,7 +186,8 @@ class Graph:
         if last.lower().endswith(".md"):
             last = last[:-3]
         shown = display.strip() or (f"{last} > {heading.strip()}" if heading.strip() and last else last or heading.strip())
-        node = self.resolve(last) if last else None
+        path = name.replace("\\", "/").removesuffix(".md")
+        node = self._paths.get(_norm(path)) or (self.resolve(last) if last else None)
         if node is None and last and name.lower() != last.lower():
             node = self.resolve(name)
         is_file = node is None and bool(_FILE_EXT.search(last) or ".pdf" in target.lower())
@@ -220,6 +222,8 @@ class Graph:
             index[target.id] = edge
             edges.append(edge)
 
+        if origin := node.fields.get("source_fragment"):
+            add(self.by_id.get(str(origin)), "这篇笔记记录了从该碎片延伸出的结论。")
         if node.is_fragment:
             for link in node.fields.get("links") or []:
                 if isinstance(link, dict) and link.get("id"):
@@ -256,14 +260,31 @@ class Graph:
 
 
 def graph(study: Study) -> Graph:
-    return Graph(all_nodes(study))
+    return Graph(all_nodes(study), study.root)
+
+
+def belongs_to_unit(node: Node, unit: dict, course_id: str) -> bool:
+    if node.id in (unit.get("concepts") or []):
+        return True
+    # Legacy outlines can omit concept ids. Match note titles or aliases in this course's unit title.
+    return course_id in (node.fields.get("courses") or []) and any(
+        len(name) >= 2 and _norm(name) in _norm(unit.get("title", "")) for name in [node.title, *node.aliases])
+
+
+def network(study: Study) -> dict:
+    g = graph(study)
+    return {"nodes": [{"id": n.id, "title": n.title, "kind": n.kind, "aliases": n.aliases,
+                       "domain": n.fields.get("domain") or "未分类", "summary": summary(n),
+                       "captured": str(n.fields.get("captured") or "")} for n in g.nodes],
+            "edges": [{"source": n.id, "target": e["id"], "why": e.get("why", "")}
+                      for n in g.nodes for e in g.out(n) if "id" in e]}
 
 
 def _escape_link_text(text: str) -> str:
     return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
 
 
-def note_markdown(g: Graph, node: Node) -> str:
+def note_markdown(g: Graph, node: Node, materials: dict[str, str] | None = None) -> str:
     """笔记正文转成书桌可渲染的 Markdown：可解析双链 → node: 链接，其余双链 → 纯文本。"""
     lines = node.preamble.splitlines(keepends=True)
     for i, line in enumerate(lines):
@@ -271,12 +292,16 @@ def note_markdown(g: Graph, node: Node) -> str:
             if line.startswith("# "):
                 del lines[i]
             break
-    body = _COMMENT.sub("", "".join(lines) + "".join(raw for _, raw in node.sections))
+    filled = (raw for _, raw in node.sections if _COMMENT.sub("", notes._content(raw)).strip())
+    body = _COMMENT.sub("", "".join(lines) + "".join(filled))
 
     def replace(match: re.Match) -> str:
         shown, target, _ = g.wikilink(match[2])
         if target is not None:
             return f"[{_escape_link_text(shown)}](node:{quote(target.id, safe='')})"
+        pdf = re.fullmatch(r"(?:.*/)?([^/]+\.pdf)#page=([1-9]\d*)", match[2].partition("|")[0], re.I)
+        if pdf and materials and (sid := materials.get(pdf[1])):
+            return f"[{_escape_link_text(shown)}](/api/page/{quote(sid, safe='')}/{pdf[2]}.png)"
         return shown
 
     return _WIKILINK.sub(replace, body).strip() + "\n"
@@ -288,15 +313,22 @@ def node_detail(study: Study, id: str) -> dict:
     if node is None:
         raise KeyError(id)
     data = {"id": node.id, "kind": node.kind, "title": node.title, "aliases": node.aliases,
-            "path": node.path.relative_to(study.root).as_posix(),
-            "status": status(node), "domain": None, "captured": None, "fragment": None, "md": "",
+            "path": node.path.relative_to(study.root).as_posix(), "vault": study.root.name,
+            "status": status(node), "domain": node.fields.get("domain") or None, "captured": None, "fragment": None, "md": "",
             "links_out": g.out(node), "links_in": g.incoming(node)}
     if node.is_fragment:
         data.update(domain=node.fields.get("domain") or None, captured=str(node.fields.get("captured") or "") or None,
                     fragment={"raw": raw_text(node.sections), "draft": _text(node.sections, DRAFT),
                               "question": _text(node.sections, QUESTION)})
     else:
-        data["md"] = note_markdown(g, node)
+        materials = {Path(study.material(sid).get("pdf") or "").name: sid for sid in study.material_ids()}
+        data["md"] = note_markdown(g, node, materials)
+        data["lessons"] = []
+        for cid in study.course_ids():
+            course = study.course(cid)
+            for unit in (course.outline() or {}).get("units", []):
+                if belongs_to_unit(node, unit, cid) and course.lesson_md(unit["id"]).is_file():
+                    data["lessons"].append({"course": cid, "unit": unit["id"], "title": unit["title"]})
     return data
 
 
@@ -480,7 +512,7 @@ def place_fragment(study: Study, id: str, title: str, domain: str, links: list[d
         if clash:
             warnings.append(f"已有同名节点「{clash[0].title}」（{clash[0].id}）；可以换个更具体的标题。")
         text = _dump(front, f"\n# {title}\n\n", chunks)
-        target = _target_name(g, node.path.parent, title, id, node.path) if first else node.path
+        target = _target_name(g, node.path.parent, title, id, node.path) if first and not g.incoming(node) else node.path
         store.atomic_write_text(target, text)
         if target != node.path:
             node.path.unlink(missing_ok=True)

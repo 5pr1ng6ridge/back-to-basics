@@ -264,9 +264,19 @@ def create_app(course_or_study) -> Starlette:
             entry = _lesson_unit(course, unit)
             path = course.lesson_md(unit)
             md = store.read_text(path)
-            return JSONResponse({"unit": unit, "title": entry["title"], "md": md, "mtime": path.stat().st_mtime})
         except Exception:
             return JSONResponse({"error": "找不到该单元课件，请先保存课件。"}, status_code=404)
+        from . import nodes
+        try:
+            links = [{"id": n.id, "title": n.title} for n in nodes.all_nodes(study)
+                     if nodes.belongs_to_unit(n, entry, course.id)]
+        except Exception:
+            log.exception("课文关联笔记读取失败")
+            links = []
+        result = {"unit": unit, "title": entry["title"], "md": md, "mtime": path.stat().st_mtime}
+        if links:
+            result["notes"] = links
+        return JSONResponse(result)
 
     def attempts_get(request):
         course = request_course(request)
@@ -382,6 +392,10 @@ def create_app(course_or_study) -> Starlette:
                                 "<pre>cd harness/viewer &amp;&amp; npm install &amp;&amp; npm run build</pre></html>")
         return JSONResponse({"error": "文件不存在。"}, status_code=404)
 
+    def network_get(request):
+        from .nodes import network
+        return JSONResponse(network(study))
+
     def fragments_get(request):
         from . import nodes
         try:
@@ -432,7 +446,7 @@ def create_app(course_or_study) -> Starlette:
         return RedirectResponse(target, status_code=307)
 
     routes = [Route("/health", health), Route("/api/courses", courses_get),
-              Route("/api/fragments", fragments_get), Route("/api/capture", capture_post, methods=["POST"]),
+              Route("/api/network", network_get), Route("/api/fragments", fragments_get), Route("/api/capture", capture_post, methods=["POST"]),
               Route("/api/node/{id}", node_get)]
     for prefix in ("", "/c/{course}"):
         routes.extend([
