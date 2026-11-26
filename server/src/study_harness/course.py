@@ -16,12 +16,17 @@ def vault_init(root: str) -> dict:
     """初始化 Obsidian 学习库并打开；复制默认模板、创建配置目录，已有文件一律保留。"""
     target = paths.to_native(root).resolve()
     target.mkdir(parents=True, exist_ok=True)
+    config = store.read_yaml(target / ".study" / "vault.yaml", {}) or {}
     created, skipped = [], []
     for source in sorted((paths.TEMPLATES_DIR / "vault").rglob("*")):
         if not source.is_file():
             continue
         relative = source.relative_to(paths.TEMPLATES_DIR / "vault")
+        if relative.as_posix() == "学习首页.md" and config:
+            relative = Path(config.get("home", "00-home.md"))
         destination = target / relative
+        if not destination.resolve().is_relative_to(target):
+            raise ToolError("首页路径须位于学习库内。")
         if destination.exists():
             skipped.append(relative.as_posix())
         else:

@@ -400,7 +400,21 @@ def home_update(study: Study) -> dict:
     from .course import course_summaries
     from .viewer_http import viewer_url
     summaries = course_summaries(study)
-    lines = ["## 当前主线", ""]
+    from . import nodes
+    library = nodes.all_nodes(study)
+    recent = sorted((node for node in library if node.is_fragment),
+                    key=lambda node: (str(node.fields.get("captured") or ""), node.id), reverse=True)
+    lines = ["## 从碎片出发", ""]
+    branches = defaultdict(list)
+    for node in library:
+        if origin := node.fields.get("source_fragment"):
+            branches[str(origin)].append(node)
+    for seed in recent[:5]:
+        linked = "、".join(nodes._link_target(note) for note in branches[seed.id])
+        lines.append(f"- {nodes._link_target(seed)}" + (f" → {linked}" if linked else ""))
+    if not recent:
+        lines.append("在书桌随手贴一段想法，或在学习对话中说「记一下」。")
+    lines.extend(["", "## 当前主线", ""])
     regular = [entry for entry in summaries if entry["kind"] != "explore"]
     if not regular:
         lines.append("尚无课程")
@@ -415,6 +429,11 @@ def home_update(study: Study) -> dict:
                           f"- 笔记：{bookmark.get('note', '')}", f"- 时间：{bookmark.get('at', '')}"])
         else:
             lines.append("- 尚无书签")
+        course_dir = _folder(study, "course") / paths.sanitize_filename(entry["title"])
+        moc = course_dir / "MOC.md"
+        if moc.is_file():
+            target = moc.relative_to(study.root).with_suffix("").as_posix()
+            lines.append(f"- [[{target}|课程地图]]")
         lines.append(f"- [继续]({viewer_url(course, unit_id)})")
         ready = entry["next_ready"]
         lines.append(f"- 下一步：{ready['id']} {ready['title']}" if ready else "- 下一步：暂无就绪单元")

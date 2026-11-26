@@ -35,12 +35,20 @@ def test_vault_init_idempotent(tmp_path):
     study = context.get_study()
     assert study.root == root
     assert all((root / p).is_dir() for p in study.vault_config()["folders"].values())
-    home = root / "00-home.md"
+    home = root / "学习首页.md"
     store.atomic_write_text(home, "用户笔记\n")
     second = courses.vault_init(str(root))
     assert not second["created"]
-    assert "00-home.md" in second["skipped"]
+    assert "学习首页.md" in second["skipped"]
     assert store.read_text(home) == "用户笔记\n"
+
+
+def test_vault_init_respects_existing_home_path(vault):
+    legacy = vault.root / "00-home.md"
+    store.atomic_write_text(legacy, "个人首页")
+    courses.vault_init(str(vault.root))
+    assert store.read_text(legacy) == "个人首页"
+    assert not (vault.root / "学习首页.md").exists()
 
 
 def test_course_create_and_open(vault, services):

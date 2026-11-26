@@ -203,7 +203,7 @@ export function StarChart({
                 key={JSON.stringify([e.source, e.target])}
                 d={`M ${a.x} ${a.y} C ${a.x + bend} ${a.y}, ${b.x - bend} ${b.y}, ${b.x} ${b.y}`}
                 fill="none"
-                stroke={lit ? '#e2f1ff' : a.colors[0].color}
+                stroke={lit ? 'var(--ink)' : a.colors[0].color}
                 opacity={!visible ? 0.075 : lit ? 0.95 : selected ? 0.17 : 0.44}
                 strokeWidth={lit ? 1.8 : 1.05}
                 vectorEffect="non-scaling-stroke"

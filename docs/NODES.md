@@ -9,7 +9,7 @@ v1 是叠加：现有课程、讲义、作答、笔记格式和 43 个工具都�
 节点 = 学习库里带 `id` 的笔记，或一条碎片。
 
 - 现有笔记：`vault.yaml` 的 `folders` 里各 kind 对应目录下的 `*.md`（与 `notes._all_notes` 相同的发现规则）。
-- 碎片：`folders.fragment` 指定的目录，缺省为 `05-碎片`（不写回 `vault.yaml`）。`kind: fragment`。
+- 碎片：`folders.fragment` 指定的目录，新库为 `灵感碎片`，未配置此项的旧库仍读 `05-碎片`。`kind: fragment`。
 
 节点 id 全库唯一。碎片 id 形如 `f-20261125-1`（当天序号，取该目录已有最大序号 + 1）。
 

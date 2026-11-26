@@ -21,7 +21,7 @@ export interface Network {
 }
 export const graphHref = (id: string) => `/#/graph?${new URLSearchParams({ at: id })}`;
 
-const palette = ['#78bbff', '#67dfc0', '#e6b6ff', '#ffb781', '#e9db86', '#fa9dbc', '#86dbe8'];
+const trackColorCount = 7;
 function offset(id: string) {
   let hash = 2166136261;
   for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -46,7 +46,7 @@ export function layoutNetwork(data: Network) {
   const tracks = keys.map((key, i) => ({
     key,
     label: key.startsWith('course:') ? (data.courses?.[key.slice(7)] ?? key.slice(7)) : key.slice(7),
-    color: palette[i % palette.length],
+    color: `var(--track-${i % trackColorCount})`,
   }));
   const trackByKey = new Map(tracks.map((t, i) => [t.key, { ...t, i }]));
   // Use syllabus anchors first; ordinary references only suggest a neighbourhood for unplaced notes.

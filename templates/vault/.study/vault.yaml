@@ -1,18 +1,19 @@
 v: 1
 # 笔记种类 → 学习库目录。可以改名，但改完要同步移动已有文件。
 folders:
-  concept: 10-概念与定理
-  theorem: 10-概念与定理
-  definition: 10-概念与定理
-  method: 20-方法与习题
-  exercise: 20-方法与习题
-  connection: 30-衍生与拓展
-  extension: 30-衍生与拓展
-  application: 30-衍生与拓展
-  log: 01-日志
-  course: 40-课程
+  concept: 知识笔记
+  theorem: 知识笔记
+  definition: 知识笔记
+  method: 知识笔记
+  exercise: 知识笔记
+  connection: 知识笔记
+  extension: 知识笔记
+  application: 知识笔记
+  fragment: 灵感碎片
+  log: 学习日志
+  course: 课程路线
   sources: 来源
-home: 00-home.md
+home: 学习首页.md
 # 查看器可选配置：port 指定端口；host 设为 0.0.0.0 可开放给同一局域网 / Tailscale 下的 iPad 访问（默认 127.0.0.1）
 # viewer:
 #   host: 0.0.0.0

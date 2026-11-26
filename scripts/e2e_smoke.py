@@ -279,9 +279,9 @@ async def main(pdf: Path, vault: Path, keep: bool) -> None:
         for name, args in (("moc_regen", {}), ("home_update", {}), ("log_append", {"markdown": "**学了什么**：e2e", "unit": "u1.1"})):
             err, d, _ = await call(s, name, **args)
             check(not err, name, d if err else "")
-        home = (vault / "00-home.md").read_text(encoding="utf-8")
+        home = (vault / "学习首页.md").read_text(encoding="utf-8")
         check("u1.1" in home and "<!-- study:home:start -->" in home, "home shows bookmark")
-        check(any((vault / "40-课程").rglob("MOC.md")), "MOC written")
+        check(any((vault / "课程路线").rglob("MOC.md")), "MOC written")
 
         out = subprocess.run([str(hook), "session-start"], input=json.dumps({"cwd": str(vault), "hook_event_name": "SessionStart", "session_id": "e2e", "source": "startup"}),
                              capture_output=True, text=True, encoding="utf-8", timeout=30)
