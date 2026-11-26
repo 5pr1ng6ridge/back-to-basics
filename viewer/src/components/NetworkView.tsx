@@ -1,92 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getJson } from '../lib/api';
-import { nodeHref } from '../lib/markdown';
 import { kindName, useFocusRefresh } from '../lib/nodes';
-import { exploreMap, graphHref, type MapNode, type Network } from '../lib/network';
+import { nodeHref } from '../lib/markdown';
+import { graphHref, layoutNetwork, recommendations, type Network } from '../lib/network';
 import { InlineMarkdown } from './Markdown';
-
-const stepX = 234,
-  stepY = 78,
-  boxW = 184,
-  boxH = 60;
-function Diagram({ data, start, all }: { data: Network; start: MapNode; all: boolean }) {
-  const { positions, suggestions } = useMemo(() => exploreMap(data, start.id, all), [data, start.id, all]);
-  const places = [...positions.values()];
-  const width = (Math.max(...places.map((p) => p.col)) + 1) * stepX;
-  const height = (Math.max(...places.map((p) => p.row)) + 1) * stepY + 20;
-  const drawn = new Set<string>();
-  return (
-    <>
-      <div className="map-heading">
-        <h2>{start.title}</h2>
-        <a href={nodeHref(start.id)}>阅读{start.kind === 'fragment' ? '碎片' : '笔记'} →</a>
-      </div>
-      <p className="map-legend">从左向右每列多走一步。实线表示两端已有引用关系，点击节点可从那里继续。</p>
-      <div className="map-scroll" tabIndex={0} aria-label="知识连线，可横向滚动">
-        <div className="map-canvas" style={{ width, height }}>
-          <svg width={width} height={height} aria-hidden="true">
-            {data.edges.map((e) => {
-              const a = positions.get(e.source),
-                b = positions.get(e.target);
-              const key = JSON.stringify([e.source, e.target].sort());
-              if (!a || !b || drawn.has(key)) return null;
-              drawn.add(key);
-              const [from, to] = a.col <= b.col ? [a, b] : [b, a];
-              const x = 16 + from.col * stepX + boxW,
-                y = 16 + from.row * stepY + boxH / 2;
-              const same = from.col === to.col;
-              const end = 16 + to.col * stepX + (same ? boxW : 0),
-                ey = 16 + to.row * stepY + boxH / 2;
-              const mid = same ? x + 24 : (x + end) / 2;
-              return <path key={key} d={`M${x} ${y} C${mid} ${y} ${mid} ${ey} ${end} ${ey}`} />;
-            })}
-          </svg>
-          {places.map(({ node, col, row }) => (
-            <a
-              key={node.id}
-              href={graphHref(node.id, all)}
-              className={`map-node ${node.id === start.id ? 'chosen' : ''}`}
-              aria-current={node.id === start.id ? 'location' : undefined}
-              style={{ left: 16 + col * stepX, top: 16 + row * stepY, width: boxW, height: boxH }}
-              title={node.title}
-            >
-              <small>{kindName(node.kind)}</small>
-              <strong>{node.title}</strong>
-            </a>
-          ))}
-        </div>
-      </div>
-      <section className="map-recommend">
-        <h2>拓展方向</h2>
-        {suggestions.length ? (
-          <ul>
-            {suggestions.map(({ target, via }) => (
-              <li key={target.id}>
-                <a href={graphHref(target.id)}>{target.title}</a>
-                <p>
-                  经过{' '}
-                  {via.map((n, i) => (
-                    <span key={n.id}>
-                      {i > 0 ? '、' : ''}
-                      <a href={nodeHref(n.id)}>{n.title}</a>
-                    </span>
-                  ))}
-                </p>
-                {target.summary && (
-                  <div>
-                    <InlineMarkdown text={target.summary} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">目前还没有隔一个节点能接上的笔记。</p>
-        )}
-      </section>
-    </>
-  );
-}
+import { StarChart } from './StarChart';
 export function NetworkView({ params }: { params: URLSearchParams }) {
   const [data, setData] = useState<Network | null>(null),
     [error, setError] = useState('');
@@ -115,21 +33,20 @@ export function NetworkView({ params }: { params: URLSearchParams }) {
     return () => controller.current?.abort();
   }, [load]);
   useFocusRefresh(load);
-  const nodes = data?.nodes ?? [],
-    at = params.get('at'),
-    all = params.get('view') === 'all';
-  const start =
-    nodes.find((n) => n.id === at) ??
-    nodes
-      .filter((n) => n.kind === 'fragment')
-      .sort((a, b) => (b.captured ?? '').localeCompare(a.captured ?? ''))[0] ??
-    nodes[0];
+  const map = useMemo(() => (data ? layoutNetwork(data) : null), [data]);
+  const at = params.get('at'),
+    selected = at ? map?.byId.get(at) : null;
   const needle = query.trim().toLocaleLowerCase();
-  const results = nodes.filter(
-    (n) =>
-      (!domain || n.domain === domain) &&
-      [n.title, n.id, ...n.aliases].some((s) => s.toLocaleLowerCase().includes(needle)),
+  const results = (map?.stars ?? []).filter(
+    (s) =>
+      (!domain || s.own.includes(domain) || 'domain:' + s.node.domain === domain) &&
+      [s.node.title, s.node.id, ...s.node.aliases].some((label) =>
+        label.toLocaleLowerCase().includes(needle),
+      ),
   );
+  const matches = new Set(results.map((s) => s.node.id));
+  const suggestions = map && selected ? recommendations(map, selected.id) : [];
+  const domains = [...new Set(data?.nodes.map((n) => n.domain) ?? [])].sort();
   return (
     <>
       <header className="app-header">
@@ -138,66 +55,113 @@ export function NetworkView({ params }: { params: URLSearchParams }) {
           <a href="/">书桌首页</a>
         </nav>
       </header>
-      <main className="network">
-        <h1>知识图谱</h1>
+      <main className="network atlas">
+        <div className="atlas-head">
+          <div>
+            <h1>知识图谱</h1>
+            {map && (
+              <p>
+                {map.stars.length} 个节点 · {map.edges.length} 条连线
+              </p>
+            )}
+          </div>
+          {map && map.stars.length > 0 && (
+            <div className="atlas-find">
+              <input
+                type="search"
+                placeholder="搜索标题或别名"
+                aria-label="搜索节点"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <select aria-label="课程或学科" value={domain} onChange={(e) => setDomain(e.target.value)}>
+                <option value="">全部课程与学科</option>
+                {map.tracks
+                  .filter((t) => t.key.startsWith('course:'))
+                  .map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label}
+                    </option>
+                  ))}
+                {domains.map((d) => (
+                  <option key={d} value={'domain:' + d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
         {error && (
           <p role="alert">
             {error} <button onClick={load}>重新加载</button>
           </p>
         )}
-        {!data && !error && <p>正在读取笔记…</p>}
-        {data && !nodes.length && (
+        {!map && !error && <p>正在读取笔记…</p>}
+        {map && !map.stars.length && (
           <p>
             知识库里还没有节点。<a href="/">回到书桌记一条碎片</a>
           </p>
         )}
-        {data && start && (
+        {map && map.stars.length > 0 && (
           <>
-            <div className="network-layout">
-              <aside className="map-library">
-                <h2>
-                  笔记与碎片 <small>{nodes.length}</small>
-                </h2>
-                <input
-                  type="search"
-                  aria-label="搜索节点"
-                  placeholder="搜索标题或别名"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <select aria-label="学科" value={domain} onChange={(e) => setDomain(e.target.value)}>
-                  <option value="">全部学科</option>
-                  {[...new Set(nodes.map((n) => n.domain))].sort().map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </select>
-                <ul>
-                  {results.map((n) => (
-                    <li key={n.id}>
-                      <a
-                        aria-current={n.id === start.id ? 'location' : undefined}
-                        href={graphHref(n.id, all)}
-                      >
-                        {n.title}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-                {!results.length && <p>没有匹配的节点</p>}
-              </aside>
-              <section className="map-work">
-                {at && at !== start.id && <p role="status">原节点已移除，已显示其他起点。</p>}
-                <nav className="map-switch" aria-label="图谱范围">
-                  <a aria-current={!all ? 'page' : undefined} href={graphHref(start.id)}>
-                    附近两步
+            {(needle || domain) && (
+              <div className="star-results" aria-label="匹配节点">
+                <small>{results.length} 个匹配</small>
+                {results.map(({ node }) => (
+                  <a key={node.id} href={graphHref(node.id)}>
+                    {node.title}
                   </a>
-                  <a aria-current={all ? 'page' : undefined} href={graphHref(start.id, true)}>
-                    全库图谱
-                  </a>
-                </nav>
-                <Diagram key={`${start.id}/${all}`} data={data} start={start} all={all} />
-              </section>
+                ))}
+              </div>
+            )}
+            <StarChart map={map} selected={selected?.id ?? null} matches={matches} />
+            <div className="atlas-caption">
+              <span>滚轮或双指缩放，拖动画布平移。</span>
+              <span>横向参考课程顺序与已记录的前置知识；渐变表示跨线联系。</span>
             </div>
+            {at && !selected && <p role="status">这个节点已移除。</p>}
+            {selected && (
+              <div className="atlas-detail">
+                <section>
+                  <small>
+                    {kindName(selected.kind)} · {selected.domain}
+                  </small>
+                  <h2>
+                    <a href={nodeHref(selected.id)}>{selected.title}</a>
+                  </h2>
+                  {selected.summary && (
+                    <p>
+                      <InlineMarkdown text={selected.summary} />
+                    </p>
+                  )}
+                  <a href="#/graph">取消高亮</a>
+                </section>
+                <section>
+                  <h2>拓展方向</h2>
+                  {suggestions.length ? (
+                    <ul>
+                      {suggestions.map(({ target, via }) => (
+                        <li key={target.id}>
+                          <a href={graphHref(target.id)}>{target.title}</a>
+                          <small>
+                            经过{' '}
+                            {via.map((n, i) => (
+                              <span key={n.id}>
+                                {i ? '、' : ''}
+                                <a href={nodeHref(n.id)}>{n.title}</a>
+                              </span>
+                            ))}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>目前还没有隔一个节点能接上的笔记。</p>
+                  )}
+                </section>
+              </div>
+            )}
           </>
         )}
       </main>

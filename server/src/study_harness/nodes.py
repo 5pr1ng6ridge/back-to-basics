@@ -16,7 +16,7 @@ from urllib.parse import quote
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, notes, paths, store
+from . import context, labels, notes, paths, store
 from .context import Study
 
 FRAGMENT_DIR = "05-碎片"
@@ -273,9 +273,55 @@ def belongs_to_unit(node: Node, unit: dict, course_id: str) -> bool:
 
 def network(study: Study) -> dict:
     g = graph(study)
-    return {"nodes": [{"id": n.id, "title": n.title, "kind": n.kind, "aliases": n.aliases,
-                       "domain": n.fields.get("domain") or "未分类", "summary": summary(n),
-                       "captured": str(n.fields.get("captured") or "")} for n in g.nodes],
+    courses = {}
+    outlines = {}
+    ranges = {}
+    indices = {}
+    for cid in study.course_ids(include_explore=False):
+        course = study.course(cid)
+        courses[cid] = course.meta().get("title") or cid
+        outlines[cid] = (course.outline() or {}).get("units", [])
+        ranges[cid] = []
+        for number, unit in enumerate(outlines[cid]):
+            pages = unit.get("pages") or {}
+            sid = pages.get("sid")
+            if not sid:
+                continue
+            if sid not in indices:
+                indices[sid] = store.read_json(study.index_json(sid), {}) or {}
+            index = indices[sid]
+            if index.get("pdf"):
+                try:
+                    lo, hi = labels.resolve_range(index, pages)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                ranges[cid].append((Path(index["pdf"]).name, lo, hi, number))
+
+    def describe(n: Node) -> dict:
+        enrolled = [cid for cid in (n.fields.get("courses") or []) if cid in courses]
+        cites = [(match[1], int(match[2])) for cite in n.fields.get("cites") or []
+                 if (match := re.search(r"\[\[(?:[^|#]*/)?([^/|#]+\.pdf)#page=(\d+)", str(cite), re.I))]
+        tracks = set(enrolled)
+        units = []
+        for cid in courses:
+            named = [i for i, unit in enumerate(outlines[cid]) if belongs_to_unit(n, unit, cid)]
+            cited = [i for filename, lo, hi, i in ranges[cid]
+                     if any(name == filename and lo <= page <= hi for name, page in cites)]
+            if named or cited:
+                tracks.add(cid)
+                units.extend(named or cited)
+        requires = []
+        for key in ("prereqs", "uses"):
+            for value in n.fields.get(key) or []:
+                target = g.by_id.get(str(value)) or g.resolve(str(value))
+                if target and target.id != n.id:
+                    requires.append(target.id)
+        return {"id": n.id, "title": n.title, "kind": n.kind, "aliases": n.aliases,
+                "domain": n.fields.get("domain") or "未分类", "summary": summary(n),
+                "captured": str(n.fields.get("captured") or ""), "courses": sorted(tracks),
+                "unitOrder": min(units) if units else None, "requires": sorted(set(requires))}
+
+    return {"courses": courses, "nodes": [describe(n) for n in g.nodes],
             "edges": [{"source": n.id, "target": e["id"], "why": e.get("why", "")}
                       for n in g.nodes for e in g.out(n) if "id" in e]}
 

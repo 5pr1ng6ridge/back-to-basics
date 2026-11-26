@@ -262,3 +262,15 @@ def test_subject_note_from_fragment(graph_vault):
     assert any(e["source"] == "undo-proof" and e["target"] == seed for e in graph["edges"])
     with pytest.raises(ToolError):
         notes.note_upsert("concept", "bad", "越界", fields={"domain": "../其他"})
+
+
+def test_graph_course_order_and_prerequisite_metadata(graph_vault):
+    course = graph_vault.course("demo")
+    store.write_yaml(course.outline_yaml, {"units": [{"id": "a", "title": "准备"},
+                     {"id": "b", "title": "矩阵运算", "pages": {"sid": "demo-book", "printed": [78, 80]}}]})
+    write_note(graph_vault, "10-概念与定理", "例子", {"id": "example", "courses": ["demo"],
+               "cites": ["[[demo-book.pdf#page=98|Demo p.78]]"], "prereqs": ["消元"]}, "")
+    data = nodes.network(graph_vault)
+    example = next(n for n in data["nodes"] if n["id"] == "example")
+    assert data["courses"] == {"demo": "演示课程"}
+    assert example["unitOrder"] == 1 and example["requires"] == ["gauss"]
