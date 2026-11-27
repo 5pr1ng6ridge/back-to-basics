@@ -13,10 +13,12 @@ function headingIds() {return (tree:MdNode) => {
     node.children?.forEach(visit);
   };visit(tree);
 };}
-export const LessonContext=createContext<{unit:string; openCite:(sid:string,printed:string)=>void}>({unit:'',openCite:()=>{}});
+// citeHref: where there is no source pane (sidebar on non-course pages) a citation is a plain link instead of a button.
+export const LessonContext=createContext<{unit:string; openCite:(sid:string,printed:string)=>void; citeHref?:(sid:string,printed:string)=>string}>({unit:'',openCite:()=>{}});
 function CiteLink({href,children}:ComponentProps<'a'>) {
-  const {openCite}=useContext(LessonContext);const cite=parseCite(href??''),node=parseNodeLink(href??'');
+  const {openCite,citeHref}=useContext(LessonContext);const cite=parseCite(href??''),node=parseNodeLink(href??'');
   if(node!==null)return <a className="node-link" href={nodeHref(node)}>{children}</a>;
+  if(cite&&citeHref)return <a className="page-chip" href={citeHref(cite.sid,cite.printed)} target="_blank" rel="noopener noreferrer" title="打开教材页">{children}</a>;
   return cite?<button type="button" className="page-chip" onClick={()=>openCite(cite.sid,cite.printed)} title="打开教材页">{children}</button>:<a href={href}>{children}</a>;
 }
 const components:Components={
@@ -31,8 +33,10 @@ const components:Components={
     return <pre>{children}</pre>;
   },
 };
-export function Markdown({text}:{text:string}) {
-  return <ReactMarkdown remarkPlugins={[remarkGfm,remarkMath,headingIds]} rehypePlugins={[[rehypeKatex,{strict:'ignore'}]]} urlTransform={urlTransform} components={components}>{text}</ReactMarkdown>;
+// Chat replies: same links and math, but no heading anchors or interactive widgets (those belong to lessons).
+const chatComponents:Components={a:CiteLink};
+export function Markdown({text,chat=false}:{text:string;chat?:boolean}) {
+  return <ReactMarkdown remarkPlugins={chat?[remarkGfm,remarkMath]:[remarkGfm,remarkMath,headingIds]} rehypePlugins={[[rehypeKatex,{strict:'ignore'}]]} urlTransform={urlTransform} components={chat?chatComponents:components}>{text}</ReactMarkdown>;
 }
 // One line of Markdown + math without a wrapping paragraph (widget titles).
 export function InlineMarkdown({text}:{text:string}) {

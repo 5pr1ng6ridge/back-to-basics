@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import ipaddress
 import json
 import logging
 import math
@@ -12,8 +13,9 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 from starlette.applications import Starlette
@@ -26,7 +28,7 @@ from . import labels, paths, store
 from .context import Course, Study
 
 log = logging.getLogger("study_harness.viewer_http")
-_servers: dict[int, tuple[object, threading.Thread, str]] = {}
+_servers: dict[int, tuple[Any, threading.Thread, str]] = {}  # (uvicorn.Server, 线程, 监听地址)
 _start_lock = threading.Lock()
 _WILDCARD_HOSTS = {"0.0.0.0", "::", "*"}
 
@@ -56,7 +58,7 @@ def lan_ipv4_addresses() -> list[str]:
             pass
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            add(info[4][0])
+            add(str(info[4][0]))
     except OSError:
         pass
     return found
@@ -214,6 +216,58 @@ async def _events(request, course):
             yield _event("ping", {})
 
 
+_LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
+LOCAL_ONLY = "侧边栏里的 Claude 能读写学习库、运行命令，只能在运行书桌的这台电脑上用。"
+
+
+def _loopback(address: str | None) -> bool:
+    try:
+        ip = ipaddress.ip_address((address or "").split("%")[0])
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return ip.is_loopback or bool(mapped and mapped.is_loopback)
+
+
+def _local_request(request, *, write: bool = False) -> bool:
+    """只接受本机浏览器：对端地址是回环，Host 是本机名字（挡 DNS 重绑定），
+    写操作还要求 JSON 请求体且 Origin 若存在也指向本机（挡别的网页代发）。"""
+    if not _loopback(request.client.host if request.client else None):
+        return False
+    try:
+        host = urlsplit("//" + request.headers.get("host", "")).hostname
+    except ValueError:
+        return False
+    if host not in _LOCAL_NAMES or any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-forwarded-host")):
+        return False
+    if write:
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return False
+        origin = request.headers.get("origin")
+        if origin is not None:
+            try:
+                if origin != f"{request.url.scheme}://{request.headers.get('host')}":
+                    return False
+            except ValueError:
+                return False
+    return True
+
+
+async def _chat_events(request, chat):
+    version, epoch = None, None
+    last_ping = time.monotonic()
+    while not await request.is_disconnected():
+        if chat.version != version or chat.epoch != epoch:
+            snapshot = chat.snapshot(version, epoch)
+            version, epoch = snapshot["version"], snapshot["epoch"]
+            last_ping = time.monotonic()
+            yield _event("chat", snapshot)
+        elif time.monotonic() - last_ping >= 15:
+            last_ping = time.monotonic()
+            yield _event("ping", {})
+        await asyncio.sleep(0.1)
+
+
 def create_app(course_or_study) -> Starlette:
     """构建库级 ASGI 应用；路由读取课程，不修改 MCP 当前课程。"""
     study = course_or_study.study if isinstance(course_or_study, Course) else course_or_study
@@ -330,6 +384,16 @@ def create_app(course_or_study) -> Starlette:
         except Exception:
             return JSONResponse({"error": "无法读取或渲染该页面。"}, status_code=404)
 
+    def cite_page(request):
+        """引用页码 → 原书页图（没有原书栏的页面上，侧边栏里的引用直接打开这张图）。"""
+        sid = request.path_params["sid"]
+        try:
+            _, index = _material_index(study, sid)
+            pdf = labels.printed_to_pdf(index, request.path_params["printed"])
+        except Exception:
+            return JSONResponse({"error": "无法解析材料或印刷页码。"}, status_code=404)
+        return RedirectResponse(f"/api/page/{quote(sid, safe='')}/{pdf}.png", status_code=307)
+
     def printed(request):
         material_study(request)
         sid = request.path_params["sid"]
@@ -438,6 +502,95 @@ def create_app(course_or_study) -> Starlette:
             log.exception("节点读取失败")
             return JSONResponse({"error": "节点暂时无法读取。"}, status_code=500)
 
+    def chat_denied(request, write: bool = False):
+        if _local_request(request, write=write):
+            return None
+        return JSONResponse({"error": LOCAL_ONLY, "local_only": True}, status_code=403)
+
+    async def chat_body(request) -> dict:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise ValueError("请求须为 JSON。") from exc
+        if not isinstance(body, dict):
+            raise ValueError("请求须为 JSON 对象。")
+        return body
+
+    def chat_get(request):
+        from . import desk_chat
+        if (denied := chat_denied(request)) is not None:
+            return denied
+        chat = desk_chat.session_for(study)
+        return JSONResponse({**chat.snapshot(), "ready": chat.command() is not None, "root": paths.posix(study.root)})
+
+    async def chat_events(request):
+        from . import desk_chat
+        if (denied := chat_denied(request)) is not None:
+            return denied
+        return StreamingResponse(_chat_events(request, desk_chat.session_for(study)), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def chat_send(request):
+        from . import desk_chat
+        if (denied := chat_denied(request, write=True)) is not None:
+            return denied
+        try:
+            body = await chat_body(request)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return JSONResponse({"error": "先写点什么再发。"}, status_code=400)
+        if len(text) > desk_chat.MAX_TEXT:
+            return JSONResponse({"error": f"一次最多 {desk_chat.MAX_TEXT} 字。"}, status_code=400)
+        chat = desk_chat.session_for(study)
+        try:
+            block, label = await run_in_threadpool(desk_chat.describe_context, study, body.get("context"))
+        except Exception:
+            log.exception("书桌上下文整理失败")
+            block, label = "", ""
+        try:
+            await run_in_threadpool(chat.send, text.strip(), block, label)
+        except desk_chat.Busy as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+        return JSONResponse({"ok": True, "context": label})
+
+    async def chat_decide(request):
+        from . import desk_chat
+        if (denied := chat_denied(request, write=True)) is not None:
+            return denied
+        try:
+            body = await chat_body(request)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        item, decision = body.get("id"), body.get("decision")
+        if not isinstance(item, str) or decision not in ("allow", "deny"):
+            return JSONResponse({"error": "需要 id 和 decision（allow / deny）。"}, status_code=400)
+        try:
+            await run_in_threadpool(desk_chat.session_for(study).decide, item, decision)
+        except KeyError:
+            return JSONResponse({"error": "这个授权请求已经过期了。"}, status_code=404)
+        except OSError:
+            return JSONResponse({"error": "Claude 进程已经不在了。"}, status_code=409)
+        return JSONResponse({"ok": True})
+
+    async def chat_control(request):
+        from . import desk_chat
+        if (denied := chat_denied(request, write=True)) is not None:
+            return denied
+        chat, action = desk_chat.session_for(study), request.path_params["action"]
+        try:
+            if action == "stop":
+                return JSONResponse({"ok": await run_in_threadpool(chat.interrupt)})
+            if action == "new":
+                await run_in_threadpool(chat.reset)
+                return JSONResponse({"ok": True})
+            if action == "release":
+                return JSONResponse({"ok": await run_in_threadpool(chat.release)})
+        except desk_chat.Busy as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+        return JSONResponse({"error": "未知操作。"}, status_code=404)
+
     def course_redirect(request):
         course = request_course(request)
         target = f"/c/{quote(course.id, safe='')}/"
@@ -447,7 +600,11 @@ def create_app(course_or_study) -> Starlette:
 
     routes = [Route("/health", health), Route("/api/courses", courses_get),
               Route("/api/network", network_get), Route("/api/fragments", fragments_get), Route("/api/capture", capture_post, methods=["POST"]),
-              Route("/api/node/{id}", node_get)]
+              Route("/api/node/{id}", node_get),
+              Route("/api/cite/{sid}/{printed}", cite_page),
+              Route("/api/chat", chat_get), Route("/api/chat/events", chat_events),
+              Route("/api/chat/send", chat_send, methods=["POST"]), Route("/api/chat/decide", chat_decide, methods=["POST"]),
+              Route("/api/chat/{action}", chat_control, methods=["POST"])]
     for prefix in ("", "/c/{course}"):
         routes.extend([
             Route(prefix + "/api/materials/{sid}", material_get),
@@ -515,7 +672,7 @@ def ensure_viewer(course_or_study: Course | Study, *, host: str | None = None) -
         failures = []
         if entry is None or not entry[1].is_alive():
             import uvicorn
-            config = uvicorn.Config(create_app(study), host=bind_host, port=port,
+            config = uvicorn.Config(create_app(study), host=bind_host, port=port, proxy_headers=False,
                                     log_level="warning", access_log=False, log_config=None)
             server = uvicorn.Server(config)
 

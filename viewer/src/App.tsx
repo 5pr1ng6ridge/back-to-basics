@@ -9,10 +9,12 @@ import { NetworkView } from './components/NetworkView';
 import { NodeView } from './components/NodeView';
 import { nodeFromHash } from './lib/nodes';
 import { PagePanel, clampPaneWidth, readPaneWidth } from './components/PagePanel';
+import { DeskShell } from './components/ChatPanel';
+import { setCiteHandler } from './lib/deskContext';
 function unitFromHash(hash:string):string|null {try {return /^#\/lesson\/([^/]+)$/.test(hash)?decodeURIComponent(hash.slice('#/lesson/'.length)):null;}catch{return null;}}
 function navigate(unit:string){window.location.hash=`/lesson/${encodeURIComponent(unit)}`;}
 export default function App() {
-  return /^\/c\/[^/]+\/$/.test(window.location.pathname)?<CourseApp/>:<RootApp/>;
+  return <DeskShell>{/^\/c\/[^/]+\/$/.test(window.location.pathname)?<CourseApp/>:<RootApp/>}</DeskShell>;
 }
 export function RootApp() {
   const [hash,setHash]=useState(window.location.hash);
@@ -38,6 +40,7 @@ export function CourseApp() {
   const bookmarkRef=useRef<Bookmark|null>(null);
   const openCite=useCallback((sid:string,printed:string)=>{setCitation({sid,printed});setCited(old=>old.includes(sid)?old:[...old,sid]);setPaneOpen(true);},[]);
   const closePanel=useCallback(()=>setPaneOpen(false),[]);
+  useEffect(()=>{setCiteHandler(openCite);return ()=>setCiteHandler(null);},[openCite]);
   useEffect(()=>{const change=()=>setHash(window.location.hash);window.addEventListener('hashchange',change);return ()=>window.removeEventListener('hashchange',change);},[]);
   useEffect(()=>{
     let controller:AbortController|undefined,loaded=false,opened=false;

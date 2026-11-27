@@ -14,7 +14,8 @@ export function useFocusRefresh(load:()=>void) {
   useEffect(()=>{
     const focus=()=>latest.current();
     const visible=()=>{if(document.visibilityState==='visible')latest.current();};
-    window.addEventListener('focus',focus);document.addEventListener('visibilitychange',visible);
-    return ()=>{window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',visible);};
+    // The sidebar's Claude session writes the vault too: it announces finished steps with this event.
+    window.addEventListener('focus',focus);window.addEventListener('study:changed',focus);document.addEventListener('visibilitychange',visible);
+    return ()=>{window.removeEventListener('focus',focus);window.removeEventListener('study:changed',focus);document.removeEventListener('visibilitychange',visible);};
   },[]);
 }

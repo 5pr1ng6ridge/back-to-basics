@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getJson } from '../lib/api';
+import { setSourcePage } from '../lib/deskContext';
 import type { Material, MaterialPages } from '../lib/types';
 export interface Citation {sid:string;printed:string}
 const WIDTH_KEY='study-source-width';
@@ -94,6 +95,9 @@ export function PagePanel({citation,materials,width,onWidth,onClose,headerHeight
     }
     goRef.current(readPage(data.sid));
   },[data,root,citation]);
+  // The sidebar tells Claude which source page is open.
+  useEffect(()=>{if(data&&data.sid===sid)setSourcePage({sid,pdf:current,label:pageLabel(data,current-1)});},[data,sid,current]);
+  useEffect(()=>()=>setSourcePage(null),[]);
   const measure=useCallback((pdf:number,height:number)=>setMeasured(old=>Math.abs((old[pdf]??0)-height)<1?old:{...old,[pdf]:height}),[]);
   function submitJump(){
     if(!data)return;
