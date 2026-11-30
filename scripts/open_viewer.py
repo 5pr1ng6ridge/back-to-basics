@@ -52,6 +52,7 @@ def main() -> int:
         print(f"学习书桌已在运行：{url}")
         if lan_urls:
             print("局域网 / iPad 访问地址：" + "  ".join(lan_urls))
+            print("iPad 上第一次用侧边栏里的 Claude 要配对一次：在这台电脑的侧边栏点「设备」→「配对新设备」。")
         print(f"{opened_note}该服务由另一个窗口或某个 Claude 会话开着；若是会话开的，会话结束后它会停，到时再双击一次即可。")
         time.sleep(3)
         return 0

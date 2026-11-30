@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { chatApi, useChat, type ChatItem, type Decision, type Phase, type PermissionItem, type ToolItem } from '../lib/chat';
+import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type Phase, type PermissionItem, type ToolItem } from '../lib/chat';
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
 import { LessonContext, Markdown } from './Markdown';
 
@@ -17,13 +17,11 @@ function useWide(query='(min-width: 1100px)') {
   return wide;
 }
 
-// The hosted session can run commands, so the server only answers this computer; other devices don't see the launcher.
-export function isLocalHost(hostname:string):boolean {return ['localhost','127.0.0.1','[::1]','::1'].includes(hostname);}
 // Every desk page sits in this shell: the Claude sidebar docks on the right on wide screens, slides over on narrow ones.
-export function DeskShell({children,hostname=window.location.hostname}:{children:ReactNode;hostname?:string}) {
+// Other devices on the network (an iPad) get the same sidebar once paired; the server decides who may use it.
+export function DeskShell({children}:{children:ReactNode}) {
   const [open,setOpen]=useState(()=>stored(OPEN_KEY)==='1'),wide=useWide();
   const toggle=useCallback((next:boolean)=>{setOpen(next);store(OPEN_KEY,next?'1':'');},[]);
-  if(!isLocalHost(hostname))return <div className="desk-shell">{children}</div>;
   return <div className={`desk-shell${open&&wide?' chat-docked':''}`}>{children}
     {open?<ChatPanel docked={wide} onClose={()=>toggle(false)}/>
       :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/>问 Claude</button>}
@@ -77,6 +75,89 @@ function rows(items:ChatItem[]):Row[] {
   return result;
 }
 
+// iPad Safari keeps fixed elements under the on-screen keyboard; size the panel to the visible part of the page instead.
+function useVisibleViewport(ref:React.RefObject<HTMLElement|null>) {
+  useEffect(()=>{
+    const viewport=window.visualViewport,element=ref.current;
+    if(!viewport||!element)return;
+    const update=()=>{element.style.setProperty('--vv-top',`${Math.max(0,viewport.offsetTop)}px`);element.style.setProperty('--vv-height',`${viewport.height}px`);};
+    update();viewport.addEventListener('resize',update);viewport.addEventListener('scroll',update);
+    return ()=>{viewport.removeEventListener('resize',update);viewport.removeEventListener('scroll',update);};
+  },[ref]);
+}
+
+function guessName():string {
+  const agent=navigator.userAgent;
+  // iPadOS Safari reports itself as a Mac; touch support gives it away.
+  if(/iPad/.test(agent)||(/Macintosh/.test(agent)&&navigator.maxTouchPoints>1))return 'iPad';
+  if(/iPhone/.test(agent))return 'iPhone';
+  if(/Android/.test(agent))return 'Android 设备';
+  return '';
+}
+
+function PairForm({onPaired}:{onPaired:()=>void}) {
+  const [code,setCode]=useState(''),[name,setName]=useState(guessName),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function pair() {
+    const digits=code.replace(/\D/g,'');
+    if(digits.length!==6||busy)return;
+    setBusy(true);setError('');
+    try {await chatApi.pair(digits,name.trim());onPaired();}
+    catch(e) {setError((e as Error).message);}
+    finally {setBusy(false);}
+  }
+  return <form className="chat-pair" onSubmit={event=>{event.preventDefault();void pair();}}>
+    <p><strong>这台设备还没配对。</strong></p>
+    <p>侧边栏里的 Claude 能在电脑上读写学习库、运行命令，所以每台设备第一次用都要配对一次，之后就一直可用。</p>
+    <ol><li>在运行书桌的电脑上打开侧边栏，点「设备」→「配对新设备」。</li><li>把电脑上显示的 6 位数字填在下面。</li></ol>
+    <label>配对码<input value={code} onChange={event=>setCode(event.target.value.replace(/[^\d ]/g,'').slice(0,7))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="配对码" autoFocus/></label>
+    <label>这台设备叫<input value={name} onChange={event=>setName(event.target.value.slice(0,40))} placeholder="例如：我的 iPad" aria-label="设备名称"/></label>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <button type="submit" className="primary" disabled={busy||code.replace(/\D/g,'').length!==6}>{busy?'正在配对…':'配对'}</button>
+  </form>;
+}
+
+function when(value?:string):string {
+  if(!value)return '';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?value:date.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+
+// Only the computer running the desk sees this: show a pairing code, list paired devices, remove one.
+function DevicesPanel() {
+  const [data,setData]=useState<DeviceList|null>(null),[code,setCode]=useState(''),[left,setLeft]=useState(0),[error,setError]=useState(''),[confirm,setConfirm]=useState('');
+  const load=useCallback(()=>{void deviceApi.list().then(value=>{setData(value);setError('');if(value.code_expires_in===null)setCode('');}).catch(e=>setError((e as Error).message));},[]);
+  useEffect(()=>{load();const timer=setInterval(load,2000);return ()=>clearInterval(timer);},[load]);
+  useEffect(()=>{if(!code)return;const timer=setInterval(()=>setLeft(old=>{if(old<=1){setCode('');return 0;}return old-1;}),1000);return ()=>clearInterval(timer);},[code]);
+  async function newCode() {
+    try {const value=await deviceApi.code();setCode(value.code);setLeft(value.expires_in);setError('');} catch(e) {setError((e as Error).message);}
+  }
+  async function remove(device:Device) {
+    if(confirm!==device.id){setConfirm(device.id);return;}
+    setConfirm('');
+    try {await deviceApi.remove(device.id);load();} catch(e) {setError((e as Error).message);}
+  }
+  const lan=data&&data.urls.length>0;
+  return <section className="chat-devices" aria-label="设备">
+    {data&&!lan&&<p className="chat-banner">书桌现在只在这台电脑上监听，iPad 连不上。用 <code>打开学习书桌.sh --lan</code> 启动，或在 <code>.study/vault.yaml</code> 里设 <code>viewer.host: 0.0.0.0</code> 后重启书桌。</p>}
+    {lan&&<p>在 iPad 的 Safari 里打开（和电脑连同一个 Wi‑Fi）：{data.urls.map(url=><code key={url} className="device-url">{url}</code>)}</p>}
+    {code?<div className="pair-code" role="status"><span>配对码</span><strong aria-label={`配对码 ${code.split('').join(' ')}`}>{code.slice(0,3)} {code.slice(3)}</strong><small>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')} 内有效 · 在 iPad 的侧边栏里输入</small><button type="button" onClick={()=>{setCode('');void deviceApi.cancel().catch(()=>{});}}>取消</button></div>
+      :<button type="button" className="primary" onClick={()=>void newCode()}>配对新设备</button>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    <h3>已配对的设备</h3>
+    {data?.devices.length?<ul>{data.devices.map(device=><li key={device.id}><div><strong>{device.name}</strong><small>{device.last_seen?`最近使用 ${when(device.last_seen)}`:''}{device.last_ip?` · ${device.last_ip}`:''}</small></div>
+      <button type="button" onClick={()=>void remove(device)}>{confirm===device.id?'确认移除':'移除'}</button></li>)}</ul>
+      :<p className="muted">还没有。配对后，那台设备就能在侧边栏里让 Claude 读写学习库、运行命令；不用了就在这里移除。</p>}
+  </section>;
+}
+
+function ModeSwitch({mode,disabled,onChange}:{mode:Mode;disabled:boolean;onChange:(mode:Mode)=>void}) {
+  const auto=mode==='auto';
+  return <button type="button" className={`mode-switch${auto?' enabled':''}`} role="switch" aria-checked={auto} disabled={disabled} onClick={()=>onChange(auto?'ask':'auto')}
+    title={auto?'Claude 直接执行读写和命令，不逐次询问。点一下改成逐次询问。':'需要授权的操作会先问你。点一下改成自动执行。'}>
+    <span aria-hidden="true"/>{auto?'自动执行':'逐次询问'}
+  </button>;
+}
+
 function TerminalNote({sessionId,root,busy}:{sessionId:string|null;root:string;busy:boolean}) {
   const [note,setNote]=useState(''),[released,setReleased]=useState(false),command=sessionId?`claude --resume ${sessionId}`:'';
   useEffect(()=>{
@@ -98,10 +179,18 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
   const chat=useChat(true);
   const [draft,setDraft]=useState(()=>stored(DRAFT_KEY)),[sending,setSending]=useState(false),[error,setError]=useState('');
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
-  const [terminal,setTerminal]=useState(false),[confirmNew,setConfirmNew]=useState(false);
+  const [terminal,setTerminal]=useState(false),[devices,setDevices]=useState(false),[confirmNew,setConfirmNew]=useState(false);
   const panel=useRef<HTMLElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),stick=useRef(true);
   const changeDraft=(value:string)=>{setDraft(value);store(DRAFT_KEY,value);};
-  useEffect(()=>{input.current?.focus();},[]);
+  useVisibleViewport(panel);
+  // On touch screens focusing the box would pop the keyboard over the page the moment the panel opens.
+  useEffect(()=>{if(!window.matchMedia?.('(pointer: coarse)').matches)input.current?.focus();},[]);
+  // The overlay owns scrolling while it is open, so the page underneath doesn't drift on iPad.
+  useEffect(()=>{
+    if(docked)return;
+    const previous=document.body.style.overflow;document.body.style.overflow='hidden';
+    return ()=>{document.body.style.overflow=previous;};
+  },[docked]);
   // Remember the last text the learner selected on the page (focusing the box would otherwise clear it).
   useEffect(()=>{
     const change=()=>{
@@ -134,12 +223,14 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
     try {
       await chatApi.send(text,attach?deskContext(selection):selection?{selection:selection.trim()}:null);
       changeDraft('');setSelection('');setTerminal(false);
-    } catch(e) {setError((e as Error).message);}
+    } catch(e) {fail(e);}
     finally {setSending(false);}
   }
+  // A device removed on the computer finds out on its next request and goes back to the pairing form.
+  function fail(e:unknown) {if(e instanceof ApiError&&e.pair)chat.retry();else setError((e as Error).message);}
   async function act(action:()=>Promise<unknown>) {
     setError('');
-    try {await action();} catch(e) {setError((e as Error).message);}
+    try {await action();} catch(e) {fail(e);}
   }
   function startNew() {
     if(!confirmNew&&chat.items.length){setConfirmNew(true);return;}
@@ -148,7 +239,8 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
 
   const busy=chat.busy||sending,usable=chat.status==='ready'&&chat.ready;
   const body=chat.status==='local-only'
-    ?<div className="chat-empty" role="alert"><p><strong>只能在运行书桌的这台电脑上用。</strong></p><p>侧边栏里的 Claude 能读写学习库、运行命令，所以不对局域网开放。在那台电脑上用 <code>http://127.0.0.1</code> 或 <code>localhost</code> 打开书桌即可。</p></div>
+    ?<div className="chat-empty" role="alert"><p><strong>这个地址用不了侧边栏。</strong></p><p>侧边栏里的 Claude 能读写学习库、运行命令，只对运行书桌的电脑和同一局域网（或 Tailscale）里配对过的设备开放。请用电脑上的 <code>http://127.0.0.1</code>，或 iPad 上的局域网地址打开书桌。</p></div>
+    :chat.status==='pair'?<PairForm onPaired={chat.retry}/>
     :chat.status==='error'?<div className="chat-empty" role="alert"><p>侧边栏没能连上书桌：{chat.error}</p><p><button type="button" onClick={chat.retry}>重试</button></p></div>
     :chat.status==='loading'?<p className="chat-empty muted">正在打开…</p>
     :<>{!chat.ready&&<p className="chat-banner" role="alert">没找到 <code>claude</code> 命令。装好 Claude Code 后重启书桌，或用环境变量 <code>STUDY_CLAUDE</code> 指定它的路径。</p>}
@@ -164,23 +256,28 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
   return <>{!docked&&<div className="chat-backdrop" onClick={onClose} aria-hidden="true"/>}
     <aside ref={panel} className={`chat-panel ${docked?'docked':'overlay'}`} role={docked?'complementary':'dialog'} aria-modal={docked?undefined:true} aria-labelledby="chat-title">
       <header className="chat-head">
-        <div className="chat-title"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/><h2 id="chat-title">Claude</h2>{chat.model&&<small title="当前模型">{chat.model}</small>}</div>
-        <div className="chat-tools-bar">
-          <button type="button" onClick={startNew} disabled={busy||chat.status!=='ready'}>{confirmNew?'确认新建？':'新对话'}</button>
-          <button type="button" aria-pressed={terminal} onClick={()=>setTerminal(old=>!old)} disabled={chat.status!=='ready'}>终端</button>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
-        </div>
+        <div className="chat-title"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/><h2 id="chat-title">Claude</h2>{chat.model&&<small title="当前模型">{chat.model}</small>}{chat.access==='lan'&&chat.device&&<small title="这台设备已配对">· {chat.device.name}</small>}</div>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
       </header>
-      {terminal&&<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>}
+      {chat.status==='ready'&&<div className="chat-toolbar">
+        <ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>
+        <div className="chat-tools-bar">
+          <button type="button" onClick={startNew} disabled={busy}>{confirmNew?'确认新建？':'新对话'}</button>
+          {chat.access==='local'&&<button type="button" aria-pressed={terminal} onClick={()=>{setTerminal(old=>!old);setDevices(false);}}>终端</button>}
+          {chat.access==='local'&&<button type="button" aria-pressed={devices} onClick={()=>{setDevices(old=>!old);setTerminal(false);}}>设备</button>}
+        </div>
+      </div>}
+      {terminal&&chat.access==='local'&&<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>}
+      {devices&&chat.access==='local'&&<DevicesPanel/>}
       <div className="chat-log" ref={log} role="log" aria-busy={chat.busy} onScroll={event=>{const el=event.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
         <LessonContext value={{unit:'',openCite,citeHref:citeHandler()?undefined:citePageHref}}>{body}</LessonContext>
       </div>
-      {chat.status!=='local-only'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
+      {chat.status!=='local-only'&&chat.status!=='pair'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
         <div className="chat-context">
           <button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} title={attach?'点一下就不附带当前页面':'点一下附带当前页面'}>{attach?`附带：${label}`:'不附带当前页面'}</button>
           {selection&&<span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span>}
         </div>
-        <textarea ref={input} aria-label="给 Claude 的消息" rows={3} value={draft} disabled={!usable} placeholder="问点什么，或者说「记一下：…」"
+        <textarea ref={input} aria-label="给 Claude 的消息" rows={3} value={draft} disabled={!usable} placeholder="问点什么，或者说「记一下：…」" enterKeyHint="send"
           onChange={event=>changeDraft(event.target.value)}
           onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
         {error&&<p className="error" role="alert">{error}</p>}

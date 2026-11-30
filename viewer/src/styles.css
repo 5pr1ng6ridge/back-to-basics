@@ -108,3 +108,18 @@ body:has(.star-panel.expanded){overflow:hidden}.star-top,.star-foot{padding:11px
 @keyframes chat-blink{50%{opacity:0}}@keyframes chat-pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.chat-assistant.streaming>:last-child::after,.dots{animation:none}}
 @media print{.chat-panel,.chat-launcher,.chat-backdrop{display:none}.desk-shell.chat-docked{padding-right:0}}
+
+/* Sidebar on iPad: follow the visible viewport so the on-screen keyboard never covers the message box. */
+.chat-panel{top:var(--vv-top,0);bottom:auto;height:var(--vv-height,100dvh)}
+.chat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 12px 5px 16px;border-bottom:1px solid var(--line);flex:none}
+.mode-switch{display:flex;align-items:center;gap:7px;border:0;padding:4px 0;background:transparent;font-size:.78rem;color:var(--muted);white-space:nowrap}.mode-switch:hover:enabled{background:transparent;color:var(--ink)}
+.mode-switch span{width:24px;height:14px;border:1px solid var(--muted);border-radius:9px;position:relative;flex:none}.mode-switch span:after{content:"";position:absolute;top:2px;left:2px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.mode-switch.enabled{color:var(--warning)}.mode-switch.enabled span{border-color:var(--warning);background:var(--warning-wash)}.mode-switch.enabled span:after{left:12px;background:var(--warning)}
+.chat-devices{flex:none;max-height:55%;overflow:auto;overscroll-behavior:contain;padding:10px 16px 12px;border-bottom:1px solid var(--line);background:var(--page);font-size:.8rem;line-height:1.6}.chat-devices>p{margin:0 0 8px}.chat-devices>.chat-banner{margin-bottom:8px}
+.chat-devices h3{font-size:.82rem;margin:14px 0 4px}.chat-devices ul{list-style:none;margin:0;padding:0}.chat-devices li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.chat-devices li small{display:block;color:var(--muted);font-size:.72rem}.chat-devices li button{flex:none;font-size:.75rem}
+.device-url{display:block;margin:4px 0;padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);user-select:all;overflow-wrap:anywhere}
+.pair-code{display:grid;gap:4px;justify-items:start;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--surface)}.pair-code span,.pair-code small{font-size:.72rem;color:var(--muted)}.pair-code strong{font:600 2rem/1.2 ui-monospace,Consolas,monospace;letter-spacing:.12em;color:var(--accent)}.pair-code button{font-size:.75rem}
+.chat-pair{display:flex;flex-direction:column;gap:10px;font-size:.86rem;line-height:1.7}.chat-pair p{margin:0}.chat-pair ol{margin:0;padding-left:1.3em}
+.chat-pair label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--muted)}.chat-pair input{font-size:1rem;color:var(--ink)}.chat-pair input[inputmode=numeric]{max-width:11em;font:600 1.4rem ui-monospace,Consolas,monospace;letter-spacing:.2em}.chat-pair button{align-self:flex-start}
+/* Touch screens: 16px text keeps iPad Safari from zooming into a focused box; bigger tap targets. */
+@media(pointer:coarse){.chat-panel button,.chat-launcher{min-height:40px}.chat-panel textarea,.chat-panel input,.capture textarea{font-size:16px}.chat-actions .hint{display:none}.chat-tools summary{padding:6px 0}}

@@ -117,6 +117,20 @@ server/.venv/Scripts/python.exe -I scripts/open_viewer.py "C:/path/to/vault" --l
 
 计算题使用精确有理数和 SymPy 核验。表达式的有限抽样只能寻找反例，无法证明恒等；无法确定时返回 `pending`，由导师检查定义域、条件和推导。证明题、文字题和消元步骤也需要导师审阅。答案键不由 HTTP 接口下发；预测组件的揭晓文字是讲义的一部分，可以在提交预测后查看。
 
+## 书桌侧边栏里的 Claude
+
+书桌每一页右下角都有「问 Claude」。它打开的是书桌在学习库目录里托管的一个 Claude Code 会话（插件、技能、hook 与终端里相同），
+每条消息会附带当前讲义、原书栏的页码和选中的文字；回答里的笔记和页码可以直接点开。
+
+- **自动执行（默认）**：Claude 读写文件、运行命令不再逐次询问（Claude Code 的 bypassPermissions）。侧边栏顶上的开关可以切成
+  「逐次询问」，之后需要授权的操作会在侧边栏弹出「允许 / 拒绝」；选择记在本机的 `.claude/desk-chat.json`。两种模式下，
+  hook 对 `.study/` 的保护都照常生效。
+- **终端接着聊**：点「终端」显示 `claude --resume <id>`，书桌会先松开自己的进程。
+- **iPad / 局域网**：书桌对局域网开放（`vault.yaml` 的 `viewer.host: 0.0.0.0`，或启动时加 `--lan`）后，iPad 用启动时打印的
+  局域网地址打开书桌。侧边栏能在电脑上运行命令，所以每台设备第一次用都要配对：在电脑的侧边栏点「设备」→「配对新设备」，
+  把 6 位码（5 分钟内有效，输错 5 次作废）填进 iPad 的侧边栏。配对过的设备记在本机的 `.claude/desk-devices.json`
+  （只存令牌的哈希），随时可以在「设备」里移除。只接受局域网和 Tailscale 地址；带反向代理转发头的请求一律拒绝。
+
 ## 在 Linux 上打开学习书桌
 
 同一份源码可以在 Linux 上用（已验证：Fedora、Python 3.13.18、Firefox 160）。`server/.venv` 是 Windows 环境，Linux 改用单独的 `server/.venv-linux`。在 Linux 上直接执行上文的 `uv run` 会把 `server/.venv` 当成自己的环境删掉重建，所以 Linux 上每条 uv 命令都带 `UV_PROJECT_ENVIRONMENT=.venv-linux`。

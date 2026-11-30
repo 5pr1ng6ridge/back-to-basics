@@ -38,6 +38,7 @@ if arg("--resume") and not (home / "sessions" / session).exists():
     sys.exit(0)
 (home / "sessions" / session).write_text("x")
 count = 0
+mode = arg("--permission-mode") or "default"
 
 
 def read():
@@ -64,6 +65,9 @@ def done():
 while True:
     msg = read()
     if msg.get("type") == "control_request":
+        if msg["request"].get("subtype") == "set_permission_mode":
+            mode = msg["request"]["mode"]
+            log({"mode": mode})
         out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
         continue
     if msg.get("type") != "user":
@@ -81,6 +85,12 @@ while True:
         target = os.path.join(os.getcwd(), "hello.txt")
         out({"type": "assistant", "message": {"id": mid + "a", "content": [
             {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": target, "content": "hi"}}]}})
+        if mode == "bypassPermissions":
+            Path(target).write_text("hi", encoding="utf-8")
+            out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "File created"}]}})
+            text("写好了。", mid + "b")
+            done()
+            continue
         out({"type": "control_request", "request_id": "p1", "request": {
             "subtype": "can_use_tool", "tool_name": "Write", "input": {"file_path": target, "content": "hi"},
             "description": "hello.txt", "tool_use_id": "t1",

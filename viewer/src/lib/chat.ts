@@ -11,8 +11,14 @@ export interface PermissionItem extends Base {kind:'permission';tool:string;labe
 export interface NoticeItem extends Base {kind:'notice';text:string;tone:'info'|'error'}
 export type ChatItem=UserItem|AssistantItem|ToolItem|PermissionItem|NoticeItem;
 export type Phase='idle'|'starting'|'thinking'|'writing'|'tool'|'permission';
-export interface ChatSnapshot {epoch:string;version:number;full:boolean;busy:boolean;phase:Phase;session_id:string|null;model:string|null;turns:number;items:ChatItem[]}
-export interface ChatInfo extends ChatSnapshot {ready:boolean;root:string}
+// auto: Claude runs tools without asking (Claude Code bypassPermissions); ask: permission cards in the sidebar.
+export type Mode='auto'|'ask';
+export interface ChatSnapshot {epoch:string;version:number;full:boolean;busy:boolean;phase:Phase;session_id:string|null;model:string|null;turns:number;mode:Mode;items:ChatItem[]}
+// local: the computer running the desk; lan: a paired device on the same network (an iPad).
+export type Access='local'|'lan';
+export interface Device {id:string;name:string;paired?:string;last_seen?:string;last_ip?:string|null}
+export interface ChatInfo extends ChatSnapshot {ready:boolean;root:string;access:Access;device:Device|null}
+export interface DeviceList {devices:Device[];code_expires_in:number|null;urls:string[];listening:string}
 export type Decision='allow'|'deny';
 
 // Snapshots are either complete or carry only items changed since the client's version; merge keeps order.
@@ -34,11 +40,15 @@ function changedTools(before:ChatItem[],after:ChatItem[]):boolean {
   return after.some(item=>item.kind==='tool'&&item.status==='done'&&(old.get(item.id) as ToolItem|undefined)?.status!=='done');
 }
 
-async function post<T>(path:string,body:unknown):Promise<T> {
-  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await response.json().catch(()=>null) as (T&{error?:string})|null;
-  if(!response.ok||!data)throw new Error(data?.error??`请求失败 (${response.status})`);
+// pair: this device was never paired, or the computer removed it.
+export class ApiError extends Error {pair:boolean;constructor(message:string,pair=false){super(message);this.pair=pair;}}
+async function read<T>(response:Response):Promise<T> {
+  const data=await response.json().catch(()=>null) as (T&{error?:string;pair?:boolean})|null;
+  if(!response.ok||!data)throw new ApiError(data?.error??`请求失败 (${response.status})`,response.status===401&&!!data?.pair);
   return data;
+}
+async function post<T>(path:string,body:unknown):Promise<T> {
+  return read<T>(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
 }
 export const chatApi={
   send:(text:string,context:Partial<DeskContext>|null)=>post<{ok:boolean;context:string}>('/api/chat/send',{text,context}),
@@ -46,11 +56,19 @@ export const chatApi={
   stop:()=>post<{ok:boolean}>('/api/chat/stop',{}),
   reset:()=>post<{ok:boolean}>('/api/chat/new',{}),
   release:()=>post<{ok:boolean}>('/api/chat/release',{}),
+  setMode:(mode:Mode)=>post<{ok:boolean;mode:Mode}>('/api/chat/mode',{mode}),
+  pair:(code:string,name:string)=>post<{ok:boolean;device:Device}>('/api/pair',{code,name}),
+};
+export const deviceApi={
+  list:async()=>read<DeviceList>(await fetch('/api/devices')),
+  code:()=>post<{code:string;expires_in:number}>('/api/devices/code',{}),
+  cancel:()=>post<{ok:boolean}>('/api/devices/cancel',{}),
+  remove:(id:string)=>post<{ok:boolean}>('/api/devices/remove',{id}),
 };
 
-export type ChatStatus='loading'|'ready'|'local-only'|'error';
-export interface ChatState {status:ChatStatus;error:string;connected:boolean;items:ChatItem[];busy:boolean;phase:Phase;sessionId:string|null;model:string|null;ready:boolean;root:string}
-const initial:ChatState={status:'loading',error:'',connected:false,items:[],busy:false,phase:'idle',sessionId:null,model:null,ready:true,root:''};
+export type ChatStatus='loading'|'ready'|'pair'|'local-only'|'error';
+export interface ChatState {status:ChatStatus;error:string;connected:boolean;items:ChatItem[];busy:boolean;phase:Phase;sessionId:string|null;model:string|null;mode:Mode;ready:boolean;root:string;access:Access;device:Device|null}
+const initial:ChatState={status:'loading',error:'',connected:false,items:[],busy:false,phase:'idle',sessionId:null,model:null,mode:'auto',ready:true,root:'',access:'local',device:null};
 
 // Loads the transcript, then follows the server's event stream while the panel is open.
 export function useChat(enabled:boolean):ChatState&{retry:()=>void} {
@@ -59,7 +77,7 @@ export function useChat(enabled:boolean):ChatState&{retry:()=>void} {
   const update=useCallback((change:Partial<ChatState>)=>{current.current={...current.current,...change};setState(current.current);},[]);
   const apply=useCallback((snapshot:ChatSnapshot)=>{
     const before=current.current,items=mergeItems(before.items,snapshot);
-    update({items,busy:snapshot.busy,phase:snapshot.phase,sessionId:snapshot.session_id,model:snapshot.model});
+    update({items,busy:snapshot.busy,phase:snapshot.phase,sessionId:snapshot.session_id,model:snapshot.model,mode:snapshot.mode??'auto'});
     if(before.status==='ready'&&((before.busy&&!snapshot.busy)||changedTools(before.items,items)))window.dispatchEvent(new Event(CHANGED_EVENT));
   },[update]);
   useEffect(()=>{
@@ -67,11 +85,12 @@ export function useChat(enabled:boolean):ChatState&{retry:()=>void} {
     let closed=false,source:EventSource|null=null;
     update({status:'loading',error:''});
     void fetch('/api/chat').then(async response=>{
-      const data=await response.json().catch(()=>null) as (ChatInfo&{error?:string;local_only?:boolean})|null;
+      const data=await response.json().catch(()=>null) as (ChatInfo&{error?:string;local_only?:boolean;pair?:boolean})|null;
       if(closed)return;
       if(response.status===403&&data?.local_only){update({status:'local-only',error:data.error??''});return;}
+      if(response.status===401&&data?.pair){update({status:'pair',error:''});return;}
       if(!response.ok||!data||!Array.isArray(data.items))throw new Error(data?.error??'书桌服务还不支持侧边栏，请重启书桌');
-      apply({...data,full:true});update({status:'ready',ready:data.ready,root:data.root});
+      apply({...data,full:true});update({status:'ready',ready:data.ready,root:data.root,access:data.access??'local',device:data.device??null});
       source=new EventSource('/api/chat/events');
       source.onopen=()=>update({connected:true});
       source.onerror=()=>update({connected:false});

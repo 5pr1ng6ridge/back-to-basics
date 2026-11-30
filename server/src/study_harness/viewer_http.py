@@ -9,13 +9,15 @@ import json
 import logging
 import math
 import socket
+import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from urllib.request import ProxyHandler, build_opener
 
 from starlette.applications import Starlette
@@ -41,14 +43,47 @@ def _format_host(host: str) -> str:
     return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
+_VIRTUAL_IFACES = ("docker", "br-", "veth", "virbr", "podman", "cni", "flannel", "vmnet", "vboxnet", "lxc", "lxd")
+
+
+def _interface_ipv4() -> list[tuple[str, str]]:
+    """Linux 上各网卡的 (名字, IPv4)；读不到（或不是 Linux）就返回空表。"""
+    if not sys.platform.startswith("linux"):
+        return []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True,
+                             text=True, timeout=2, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[2] == "inet":
+            rows.append((parts[1], parts[3].split("/")[0]))
+    return rows
+
+
+def _lan_rank(ip: str) -> int:
+    address = ipaddress.ip_address(ip)
+    if address in ipaddress.ip_network("100.64.0.0/10"):
+        return 2  # Tailscale：在外面也能用，但同一 Wi-Fi 时局域网地址更直接
+    return 1 if address in ipaddress.ip_network("172.16.0.0/12") else 0
+
+
 def lan_ipv4_addresses() -> list[str]:
-    """检测本机可用的局域网 / Tailscale IPv4 地址（排除回环与链路本地地址）。"""
+    """本机给 iPad / 局域网设备用的 IPv4 地址：只留局域网和 Tailscale 地址，跳过 Docker 等虚拟网卡和
+    代理软件的 TUN 地址（例如 198.18.0.0/15），家庭局域网地址排在前面。"""
+    from .desk_access import is_lan
+    interfaces = _interface_ipv4()
+    virtual = {ip for name, ip in interfaces if name.startswith(_VIRTUAL_IFACES)}
     found: list[str] = []
 
     def add(ip: str) -> None:
-        if ip and not ip.startswith("127.") and not ip.startswith("169.254.") and ip != "0.0.0.0" and ip not in found:
+        if ip and ip not in found and ip not in virtual and is_lan(ip) and not ip.startswith("169.254."):
             found.append(ip)
 
+    for _, ip in interfaces:
+        add(ip)
     for target in (("192.0.2.1", 80), ("10.255.255.255", 1)):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -61,7 +96,7 @@ def lan_ipv4_addresses() -> list[str]:
             add(str(info[4][0]))
     except OSError:
         pass
-    return found
+    return sorted(found, key=_lan_rank)
 
 
 def viewer_lan_urls(course_or_study: Course | Study, unit: str | None = None,
@@ -216,47 +251,15 @@ async def _events(request, course):
             yield _event("ping", {})
 
 
-_LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
-LOCAL_ONLY = "侧边栏里的 Claude 能读写学习库、运行命令，只能在运行书桌的这台电脑上用。"
-
-
-def _loopback(address: str | None) -> bool:
-    try:
-        ip = ipaddress.ip_address((address or "").split("%")[0])
-    except ValueError:
-        return False
-    mapped = getattr(ip, "ipv4_mapped", None)
-    return ip.is_loopback or bool(mapped and mapped.is_loopback)
-
-
-def _local_request(request, *, write: bool = False) -> bool:
-    """只接受本机浏览器：对端地址是回环，Host 是本机名字（挡 DNS 重绑定），
-    写操作还要求 JSON 请求体且 Origin 若存在也指向本机（挡别的网页代发）。"""
-    if not _loopback(request.client.host if request.client else None):
-        return False
-    try:
-        host = urlsplit("//" + request.headers.get("host", "")).hostname
-    except ValueError:
-        return False
-    if host not in _LOCAL_NAMES or any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-forwarded-host")):
-        return False
-    if write:
-        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-            return False
-        origin = request.headers.get("origin")
-        if origin is not None:
-            try:
-                if origin != f"{request.url.scheme}://{request.headers.get('host')}":
-                    return False
-            except ValueError:
-                return False
-    return True
-
-
-async def _chat_events(request, chat):
+async def _chat_events(request, chat, allowed=None):
+    """侧边栏会话的增量快照流；allowed() 定期复核访问权（设备被移除后断开）。"""
     version, epoch = None, None
-    last_ping = time.monotonic()
+    last_ping = last_check = time.monotonic()
     while not await request.is_disconnected():
+        if allowed is not None and time.monotonic() - last_check >= 5:
+            last_check = time.monotonic()
+            if not await run_in_threadpool(allowed):
+                break
         if chat.version != version or chat.epoch != epoch:
             snapshot = chat.snapshot(version, epoch)
             version, epoch = snapshot["version"], snapshot["epoch"]
@@ -502,10 +505,34 @@ def create_app(course_or_study) -> Starlette:
             log.exception("节点读取失败")
             return JSONResponse({"error": "节点暂时无法读取。"}, status_code=500)
 
+    def chat_access(request, write: bool = False):
+        """返回 ('local' | 'lan', 设备或 None)；不允许时返回现成的错误响应。"""
+        from . import desk_access
+        kind = desk_access.classify(request)
+        if kind == "blocked":
+            return JSONResponse({"error": desk_access.NOT_LAN, "local_only": True}, status_code=403)
+        if write and not desk_access.same_origin_write(request):
+            return JSONResponse({"error": desk_access.BAD_ORIGIN}, status_code=403)
+        if kind == "local":
+            return kind, None
+        device = desk_access.devices_for(study).verify(request.cookies.get(desk_access.COOKIE),
+                                                       desk_access.client_address(request))
+        if device is None:
+            return JSONResponse({"error": desk_access.PAIR_FIRST, "pair": True}, status_code=401)
+        return kind, device
+
     def chat_denied(request, write: bool = False):
-        if _local_request(request, write=write):
-            return None
-        return JSONResponse({"error": LOCAL_ONLY, "local_only": True}, status_code=403)
+        result = chat_access(request, write)
+        return result if isinstance(result, JSONResponse) else None
+
+    def local_only(request, write: bool = False):
+        """只有运行书桌的这台电脑能管理设备。"""
+        from . import desk_access
+        if desk_access.classify(request) != "local":
+            return JSONResponse({"error": "只能在运行书桌的电脑上管理设备。", "local_only": True}, status_code=403)
+        if write and not desk_access.same_origin_write(request):
+            return JSONResponse({"error": desk_access.BAD_ORIGIN}, status_code=403)
+        return None
 
     async def chat_body(request) -> dict:
         try:
@@ -518,16 +545,26 @@ def create_app(course_or_study) -> Starlette:
 
     def chat_get(request):
         from . import desk_chat
-        if (denied := chat_denied(request)) is not None:
-            return denied
+        result = chat_access(request)
+        if isinstance(result, JSONResponse):
+            return result
+        kind, device = result
         chat = desk_chat.session_for(study)
-        return JSONResponse({**chat.snapshot(), "ready": chat.command() is not None, "root": paths.posix(study.root)})
+        return JSONResponse({**chat.snapshot(), "ready": chat.command() is not None, "root": paths.posix(study.root),
+                             "access": kind, "device": device})
 
     async def chat_events(request):
-        from . import desk_chat
-        if (denied := chat_denied(request)) is not None:
-            return denied
-        return StreamingResponse(_chat_events(request, desk_chat.session_for(study)), media_type="text/event-stream",
+        from . import desk_access, desk_chat
+        result = chat_access(request)
+        if isinstance(result, JSONResponse):
+            return result
+        kind, _ = result
+        token, ip = request.cookies.get(desk_access.COOKIE), desk_access.client_address(request)
+
+        def allowed() -> bool:
+            return kind == "local" or desk_access.devices_for(study).verify(token, ip) is not None
+        return StreamingResponse(_chat_events(request, desk_chat.session_for(study), allowed),
+                                 media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def chat_send(request):
@@ -587,9 +624,71 @@ def create_app(course_or_study) -> Starlette:
                 return JSONResponse({"ok": True})
             if action == "release":
                 return JSONResponse({"ok": await run_in_threadpool(chat.release)})
+            if action == "mode":
+                body = await chat_body(request)
+                if body.get("mode") not in desk_chat.MODES:
+                    return JSONResponse({"error": "mode 只能是 auto（自动执行）或 ask（逐次询问）。"}, status_code=400)
+                await run_in_threadpool(chat.set_mode, body["mode"])
+                return JSONResponse({"ok": True, "mode": chat.mode})
         except desk_chat.Busy as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
         return JSONResponse({"error": "未知操作。"}, status_code=404)
+
+    def devices_get(request):
+        from . import desk_access
+        if (denied := local_only(request)) is not None:
+            return denied
+        devices = desk_access.devices_for(study)
+        host = study.viewer_host()
+        return JSONResponse({"devices": devices.listing(), "code_expires_in": devices.pending(),
+                             "urls": viewer_lan_urls(study), "listening": host})
+
+    async def devices_action(request):
+        from . import desk_access
+        if (denied := local_only(request, write=True)) is not None:
+            return denied
+        devices, action = desk_access.devices_for(study), request.path_params["action"]
+        if action == "code":
+            return JSONResponse(await run_in_threadpool(devices.new_code))
+        if action == "cancel":
+            await run_in_threadpool(devices.cancel_code)
+            return JSONResponse({"ok": True})
+        if action == "remove":
+            try:
+                body = await chat_body(request)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            if not await run_in_threadpool(devices.remove, body.get("id")):
+                return JSONResponse({"error": "没有这台设备。"}, status_code=404)
+            return JSONResponse({"ok": True})
+        return JSONResponse({"error": "未知操作。"}, status_code=404)
+
+    async def pair_post(request):
+        """局域网里的设备输入电脑上显示的配对码，换一个长期有效的设备令牌（HttpOnly cookie）。"""
+        from . import desk_access
+        kind = desk_access.classify(request)
+        if kind == "blocked":
+            return JSONResponse({"error": desk_access.NOT_LAN, "local_only": True}, status_code=403)
+        if not desk_access.same_origin_write(request):
+            return JSONResponse({"error": desk_access.BAD_ORIGIN}, status_code=403)
+        if kind == "local":
+            return JSONResponse({"error": "这台就是运行书桌的电脑，不用配对。"}, status_code=400)
+        try:
+            body = await chat_body(request)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        name = desk_access.device_name(body.get("name"), request.headers.get("user-agent", ""))
+        try:
+            token, device = await run_in_threadpool(desk_access.devices_for(study).pair, body.get("code"), name,
+                                                    desk_access.client_address(request))
+        except desk_access.PairError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        response = JSONResponse({"ok": True, "device": device})
+        response.set_cookie(desk_access.COOKIE, token, max_age=desk_access.COOKIE_AGE, path="/",
+                            httponly=True, samesite="strict")
+        return response
 
     def course_redirect(request):
         course = request_course(request)
@@ -604,7 +703,9 @@ def create_app(course_or_study) -> Starlette:
               Route("/api/cite/{sid}/{printed}", cite_page),
               Route("/api/chat", chat_get), Route("/api/chat/events", chat_events),
               Route("/api/chat/send", chat_send, methods=["POST"]), Route("/api/chat/decide", chat_decide, methods=["POST"]),
-              Route("/api/chat/{action}", chat_control, methods=["POST"])]
+              Route("/api/chat/{action}", chat_control, methods=["POST"]),
+              Route("/api/devices", devices_get), Route("/api/devices/{action}", devices_action, methods=["POST"]),
+              Route("/api/pair", pair_post, methods=["POST"])]
     for prefix in ("", "/c/{course}"):
         routes.extend([
             Route(prefix + "/api/materials/{sid}", material_get),

@@ -38,11 +38,17 @@ MAX_SELECTION = 1500
 PREVIEW = 1500
 IDLE_SECONDS = 20 * 60
 STOP_GRACE = 8.0
+# 侧边栏的两种权限模式：auto = 自动执行（Claude Code 的 bypassPermissions，学习者在书桌里选的默认）；
+# ask = 逐次询问（default，需要授权的操作在侧边栏弹「允许 / 拒绝」）。两种模式下 hook 的拦截都照常生效。
+MODES = {"auto": "bypassPermissions", "ask": "default"}
+DEFAULT_MODE = "auto"
 _DROP_ENV = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"}
 
 SYSTEM_PROMPT = """\
 你在「学习书桌」网页右侧的侧边栏里和学习者对话。学习者看不到终端，只看到你的文字回复（按 Markdown 渲染，\
-公式用 $…$ 或 $$…$$，KaTeX）；工具调用在侧边栏里只显示成一行摘要，需要授权的操作会在侧边栏弹出「允许 / 拒绝」。
+公式用 $…$ 或 $$…$$，KaTeX）；工具调用在侧边栏里只显示成一行摘要。学习者默认让你自动执行操作，也可以在侧边栏切换成\
+逐次询问，那时需要授权的操作会弹出「允许 / 拒绝」。自动执行时更要谨慎：删改学习者自己写的内容、运行有破坏性的命令之前，先用文字问一句。
+学习者可能在电脑上，也可能在同一局域网里的 iPad 上；iPad 上没有终端，也打不开本机的文件路径。
 学习者消息开头的 <desk-context> 是书桌自动附上的：此刻在看哪一页、原书栏翻到哪一页、选中了哪段文字。\
 它不是学习者打的字，不要复述它；理解「这页」「这里」「这个定理」时以它为准。上下文里给出了课程时，\
 直接按它调用 course_open，不必再问学习者选哪门课。
@@ -126,6 +132,7 @@ class ChatSession:
         self.busy = False
         self.phase = "idle"
         self.model: str | None = None
+        self.mode = DEFAULT_MODE
         self.proc: subprocess.Popen | None = None
         self._stderr: deque[str] = deque(maxlen=20)
         self._pending: dict[str, dict] = {}
@@ -157,6 +164,8 @@ class ChatSession:
             return
         if not isinstance(data, dict):
             return
+        if data.get("mode") in MODES:
+            self.mode = data["mode"]
         sid = data.get("session_id")
         try:
             self.session_id = str(uuid.UUID(str(sid)))
@@ -179,7 +188,7 @@ class ChatSession:
         items = [{k: v for k, v in it.items() if not k.startswith("_") and k != "v"} for it in self.items[-MAX_ITEMS:]
                  if not (it.get("kind") == "assistant" and not it.get("streaming") and not str(it.get("text", "")).strip())]
         try:
-            store.write_json(self.state_path, {"v": 1, "session_id": self.session_id, "started": self.started,
+            store.write_json(self.state_path, {"v": 1, "session_id": self.session_id, "started": self.started, "mode": self.mode,
                                                "updated": paths.now_iso(), "items": items})
         except OSError:
             log.exception("侧边栏会话状态写入失败")
@@ -216,7 +225,7 @@ class ChatSession:
             items = self.items if full else [it for it in self.items if it["v"] > since]
             return {"epoch": self.epoch, "version": self.version, "full": full, "busy": self.busy,
                     "phase": self.phase, "session_id": self.session_id if self.started else None,
-                    "model": self.model, "turns": self.turns,
+                    "model": self.model, "turns": self.turns, "mode": self.mode,
                     "items": [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]}
 
     # ------------------------------------------------------------ 进程
@@ -227,7 +236,9 @@ class ChatSession:
             raise FileNotFoundError("没找到 claude 命令。装好 Claude Code 后重启书桌，或用 STUDY_CLAUDE 指定路径。")
         args = [*command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--permission-prompt-tool", "stdio",
-                "--append-system-prompt-file", str(self._prompt_file())]
+                "--append-system-prompt-file", str(self._prompt_file()),
+                # 允许中途切换到 bypass；实际用哪种由 --permission-mode 和 set_mode 决定。
+                "--allow-dangerously-skip-permissions", "--permission-mode", MODES[self.mode]]
         args += ["--resume", self.session_id] if self.started else ["--session-id", self.session_id]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         proc = subprocess.Popen(args, cwd=self.root, env=_child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -346,6 +357,10 @@ class ChatSession:
             self._tool_results(event.get("message") or {})
         elif kind == "control_request":
             self._control(event)
+        elif kind == "control_response":
+            response = event.get("response") or {}
+            if str(response.get("request_id", "")).startswith("mode-") and response.get("subtype") == "error":
+                self._notice(f"切换权限模式没成功：{_clip(response.get('error') or '未知原因', 200)}", "error")
         elif kind == "result":
             self._result(event)
 
@@ -490,6 +505,23 @@ class ChatSession:
             except OSError:
                 # 进程刚好退出：读线程收到退出后会结束这一轮并说明原因。
                 log.info("写入 Claude 进程失败", exc_info=True)
+            self._save()
+
+    def set_mode(self, mode: str) -> None:
+        """切换自动执行 / 逐次询问；进程在跑就立刻生效（下一个工具调用起），否则下次启动时带上。"""
+        if mode not in MODES:
+            raise ValueError("mode 只能是 auto 或 ask。")
+        with self.lock:
+            if mode == self.mode:
+                return
+            self.mode = mode
+            self._notice("已切换为自动执行：Claude 的操作不再逐次询问。" if mode == "auto"
+                         else "已切换为逐次询问：需要授权的操作会先问你。")
+            proc = self.proc
+            if proc is not None and proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    self._write({"type": "control_request", "request_id": "mode-" + uuid.uuid4().hex[:8],
+                                 "request": {"subtype": "set_permission_mode", "mode": MODES[mode]}})
             self._save()
 
     def release(self) -> bool:

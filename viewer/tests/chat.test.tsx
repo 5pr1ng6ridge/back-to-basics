@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DeskShell, isLocalHost } from '../src/components/ChatPanel';
+import { DeskShell } from '../src/components/ChatPanel';
 import { CHANGED_EVENT, mergeItems, type ChatItem, type ChatSnapshot } from '../src/lib/chat';
 import { locate } from '../src/lib/deskContext';
 
@@ -13,7 +13,7 @@ class MockEventSource extends EventTarget {
   constructor(public url:string){super();MockEventSource.instances.push(this);}
   emit(snapshot:Partial<ChatSnapshot>){this.dispatchEvent(new MessageEvent('chat',{data:JSON.stringify({...base,...snapshot})}));}
 }
-const base:ChatSnapshot={epoch:'e1',version:1,full:false,busy:false,phase:'idle',session_id:null,model:null,turns:0,items:[]};
+const base:ChatSnapshot={epoch:'e1',version:1,full:false,busy:false,phase:'idle',session_id:null,model:null,turns:0,mode:'auto',items:[]};
 const json=(value:unknown,status=200)=>Promise.resolve(new Response(JSON.stringify(value),{status}));
 const transcript:ChatItem[]=[
   {id:'u1',v:1,kind:'user',text:'这页讲什么？',context:'逆矩阵 · 原书 p.88'},
@@ -22,9 +22,10 @@ const transcript:ChatItem[]=[
   {id:'p1',v:4,kind:'permission',tool:'Write',label:'写入 灵感碎片/a.md',description:'a.md',input:'{"content":"hi"}',status:'pending'},
 ];
 let fetchMock:ReturnType<typeof vi.fn>;
-function serve(chat:unknown,status=200) {
+function serve(chat:unknown,status=200,extra:Record<string,(init?:RequestInit)=>Promise<Response>>={}) {
   fetchMock=vi.fn((url:string,init?:RequestInit)=>{
     if(url==='/api/chat')return json(chat,status);
+    if(extra[url])return extra[url](init);
     if(init?.method==='POST')return json({ok:true,context:'书桌首页'});
     return json({error:'未知'},404);
   });
@@ -53,17 +54,12 @@ describe('chat state',()=>{
     expect(locate({pathname:'/',hash:'#/graph?at=inverse-matrix'})).toEqual({page:'graph',at:'inverse-matrix'});
     expect(locate({pathname:'/',hash:''})).toEqual({page:'home'});
   });
-  it('only offers the sidebar on this computer',()=>{
-    expect(isLocalHost('127.0.0.1')&&isLocalHost('localhost')&&!isLocalHost('192.168.1.5')).toBe(true);
-    serve({});render(<DeskShell hostname="192.168.1.5"><p>页面</p></DeskShell>);
-    expect(screen.getByText('页面')).toBeTruthy();expect(screen.queryByRole('button',{name:'打开 Claude 侧边栏'})).toBeNull();
-  });
 });
 
 describe('sidebar',()=>{
   it('shows the transcript with folded tools, links and a permission card, then answers it',async()=>{
     serve({...base,full:true,version:4,items:transcript,ready:true,root:'/vault',session_id:'s-1',model:'fake'});
-    render(<DeskShell hostname="127.0.0.1"><p>页面</p></DeskShell>);
+    render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
     await screen.findByText('这页讲什么？');
     expect(screen.getByText('看着：逆矩阵 · 原书 p.88')).toBeTruthy();
@@ -83,7 +79,7 @@ describe('sidebar',()=>{
     window.history.replaceState(null,'','/#/node/inverse-matrix');
     serve({...base,full:true,ready:true,root:'/vault'});
     const changed=vi.fn();window.addEventListener(CHANGED_EVENT,changed);
-    render(<DeskShell hostname="localhost"><p>页面</p></DeskShell>);
+    render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
     const box=await screen.findByRole('textbox',{name:'给 Claude 的消息'});
     await waitFor(()=>expect((box as HTMLTextAreaElement).disabled).toBe(false));
@@ -105,11 +101,63 @@ describe('sidebar',()=>{
   });
   it('explains why it is unavailable from another device',async()=>{
     serve({error:'只能在这台电脑上用',local_only:true},403);
-    render(<DeskShell hostname="localhost"><p>页面</p></DeskShell>);
+    render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
-    expect((await screen.findByRole('alert')).textContent).toContain('只能在运行书桌的这台电脑上用');
+    expect((await screen.findByRole('alert')).textContent).toContain('这个地址用不了侧边栏');
     expect(screen.queryByRole('textbox',{name:'给 Claude 的消息'})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'收起侧边栏'}));
     expect(screen.getByRole('button',{name:'打开 Claude 侧边栏'})).toBeTruthy();expect(localStorage.getItem('study-chat-open')).toBeNull();
+  });
+  it('switches between running on its own and asking first',async()=>{
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    const toggle=await screen.findByRole('switch',{name:'自动执行'});
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    await waitFor(()=>expect(posted('/api/chat/mode')).toEqual({mode:'ask'}));
+    act(()=>MockEventSource.instances[0].emit({version:2,mode:'ask',items:[{id:'n1',v:2,kind:'notice',text:'已切换为逐次询问：需要授权的操作会先问你。',tone:'info'}]}));
+    expect(screen.getByRole('switch',{name:'逐次询问'}).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('已切换为逐次询问：需要授权的操作会先问你。')).toBeTruthy();
+  });
+  it('asks an unpaired device for the code, then opens the conversation',async()=>{
+    let paired=false;
+    fetchMock=vi.fn((url:string,init?:RequestInit)=>{
+      if(url==='/api/chat')return paired?json({...base,full:true,ready:true,root:'/vault',access:'lan',device:{id:'d1',name:'iPad'}}):json({error:'这台设备还没配对。',pair:true},401);
+      if(url==='/api/pair'){const body=JSON.parse(String(init?.body));if(body.code!=='123456')return json({error:'配对码不对，还能再试 4 次。'},400);paired=true;return json({ok:true,device:{id:'d1',name:body.name}});}
+      return json({error:'未知'},404);
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    const code=await screen.findByRole('textbox',{name:'配对码'});
+    expect(screen.queryByRole('textbox',{name:'给 Claude 的消息'})).toBeNull();
+    fireEvent.change(code,{target:{value:'111 111'}});fireEvent.change(screen.getByRole('textbox',{name:'设备名称'}),{target:{value:'书房 iPad'}});
+    fireEvent.click(screen.getByRole('button',{name:'配对'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('还能再试 4 次');
+    fireEvent.change(code,{target:{value:'123456'}});fireEvent.click(screen.getByRole('button',{name:'配对'}));
+    await screen.findByRole('textbox',{name:'给 Claude 的消息'});
+    expect(posted('/api/pair')).toEqual({code:'111111',name:'书房 iPad'});
+    expect(screen.getByText('· iPad')).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'设备'})).toBeNull();expect(screen.queryByRole('button',{name:'终端'})).toBeNull();
+  });
+  it('lets the computer show a pairing code and remove a device',async()=>{
+    let devices=[{id:'d1',name:'iPad',last_seen:'2026-11-30T05:00:00-08:00',last_ip:'192.168.1.50'}],expires:number|null=null;
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null},200,{
+      '/api/devices':()=>json({devices,code_expires_in:expires,urls:['http://192.168.1.46:4698/'],listening:'0.0.0.0'}),
+      '/api/devices/code':()=>{expires=300;return json({code:'482913',expires_in:300});},
+      '/api/devices/remove':init=>{const id=JSON.parse(String(init?.body)).id;devices=devices.filter(d=>d.id!==id);return json({ok:true});},
+    });
+    render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    fireEvent.click(await screen.findByRole('button',{name:'设备'}));
+    expect(await screen.findByText('http://192.168.1.46:4698/')).toBeTruthy();
+    expect(screen.getByText('iPad')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'配对新设备'}));
+    expect((await screen.findByLabelText('配对码 4 8 2 9 1 3')).textContent).toBe('482 913');
+    fireEvent.click(screen.getByRole('button',{name:'移除'}));
+    fireEvent.click(screen.getByRole('button',{name:'确认移除'}));
+    await waitFor(()=>expect(posted('/api/devices/remove')).toEqual({id:'d1'}));
+    expect(await screen.findByText(/还没有。配对后/)).toBeTruthy();
   });
 });

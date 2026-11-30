@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from study_harness import desk_chat, viewer_http
+from study_harness import desk_access, desk_chat, viewer_http
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 
@@ -19,8 +19,10 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setenv("FAKE_CLAUDE_DIR", str(home))
     monkeypatch.setattr(desk_chat, "STOP_GRACE", 2.0)
     desk_chat.reset_for_tests()
+    desk_access.reset_for_tests()
     yield home
     desk_chat.reset_for_tests()
+    desk_access.reset_for_tests()
 
 
 def make(vault, **kw) -> desk_chat.ChatSession:
@@ -64,6 +66,8 @@ def test_send_streams_reply_and_keeps_one_process(vault, fake):
     starts = [r for r in rows if "args" in r]
     assert len(starts) == 1 and "--session-id" in starts[0]["args"] and starts[0]["cwd"] == str(vault.root)
     assert "--permission-prompt-tool" in starts[0]["args"] and "--append-system-prompt-file" in starts[0]["args"]
+    args = starts[0]["args"]
+    assert args[args.index("--permission-mode") + 1] == "bypassPermissions" and "--allow-dangerously-skip-permissions" in args
     assert rows[1]["user"].startswith("<desk-context>") and rows[1]["user"].endswith("你好")
     chat.close()
 
@@ -80,8 +84,38 @@ def test_incremental_snapshot_and_epoch(vault, fake):
     chat.close()
 
 
+def test_auto_mode_runs_tools_and_switches_to_asking(vault, fake):
+    chat = make(vault)
+    assert chat.mode == "auto"
+    chat.send("请 WRITE 一个文件")
+    wait(chat, idle)
+    assert (vault.root / "hello.txt").read_text(encoding="utf-8") == "hi"
+    assert not any(i["kind"] == "permission" for i in chat.snapshot()["items"])
+    (vault.root / "hello.txt").unlink()
+    chat.set_mode("ask")
+    assert chat.snapshot()["mode"] == "ask" and kinds(chat)[-1][0] == "notice"
+    chat.send("再 WRITE 一次")
+    wait(chat, lambda c: c.phase == "permission")
+    assert {"mode": "default"} in log(fake)
+    pending = next(i for i in chat.snapshot()["items"] if i["kind"] == "permission")
+    chat.decide(pending["id"], "allow")
+    wait(chat, idle)
+    assert (vault.root / "hello.txt").exists()
+    with pytest.raises(ValueError):
+        chat.set_mode("yolo")
+    chat.close()
+    again = make(vault)
+    assert again.mode == "ask"
+    again.send("你好")
+    wait(again, idle)
+    args = [r["args"] for r in log(fake) if "args" in r][-1]
+    assert args[args.index("--permission-mode") + 1] == "default"
+    again.close()
+
+
 def test_permission_allow_and_deny(vault, fake):
     chat = make(vault)
+    chat.set_mode("ask")
     chat.send("请 WRITE 一个文件")
     wait(chat, lambda c: c.phase == "permission")
     permission = next(i for i in chat.snapshot()["items"] if i["kind"] == "permission")
@@ -226,21 +260,24 @@ def test_describe_context(course):
 
 # ---------------------------------------------------------------- HTTP
 
-def test_chat_http_flow_is_local_only(vault, fake, monkeypatch):
+def test_chat_http_flow_and_access(vault, fake, monkeypatch):
     chat = make(vault)
     monkeypatch.setattr(desk_chat, "session_for", lambda study: chat)
     app = viewer_http.create_app(vault)
     local = TestClient(app, base_url="http://127.0.0.1:4698", client=("127.0.0.1", 50000))
     lan = TestClient(app, base_url="http://192.168.1.5:4698", client=("192.168.1.9", 50000))
-    with local, lan:
-        assert local.get("/api/chat").json()["ready"]
-        assert lan.get("/api/chat").status_code == 403
-        assert lan.post("/api/chat/send", json={"text": "hi"}).json()["local_only"]
-        # 本机地址但 Host 不是本机名字（DNS 重绑定）；别的网页代发（Origin 不对 / 不是 JSON）。
+    public = TestClient(app, base_url="http://203.0.113.5:4698", client=("203.0.113.9", 50000))
+    with local, lan, public:
+        info = local.get("/api/chat").json()
+        assert info["ready"] and info["access"] == "local" and info["mode"] == "auto"
+        # 局域网设备没配对：要求配对；公网地址、别的域名（DNS 重绑定）、转发头：一律拒绝。
+        assert lan.get("/api/chat").json()["pair"] and lan.get("/api/chat").status_code == 401
+        assert public.get("/api/chat").json()["local_only"]
+        assert lan.get("/api/chat", headers={"host": "evil.example:4698"}).status_code == 403
         assert local.get("/api/chat", headers={"host": "evil.example:4698"}).status_code == 403
+        assert local.get("/api/chat", headers={"x-forwarded-for": "1.2.3.4"}).status_code == 403
         assert local.post("/api/chat/send", json={"text": "hi"}, headers={"origin": "http://evil.example"}).status_code == 403
-        assert local.post("/api/chat/send", content="text=hi",
-                          headers={"content-type": "text/plain"}).status_code == 403
+        assert local.post("/api/chat/send", content="text=hi", headers={"content-type": "text/plain"}).status_code == 403
         assert local.post("/api/chat/send", json={"text": "  "}).status_code == 400
         assert local.post("/api/chat/send", json={"text": "x" * (desk_chat.MAX_TEXT + 1)}).status_code == 400
 
@@ -253,9 +290,84 @@ def test_chat_http_flow_is_local_only(vault, fake, monkeypatch):
         assert local.post("/api/chat/decide", json={"id": "nope", "decision": "maybe"}).status_code == 400
         assert local.post("/api/chat/stop", json={}).json() == {"ok": False}
         assert local.post("/api/chat/other", json={}).status_code == 404
+        assert local.post("/api/chat/mode", json={"mode": "yolo"}).status_code == 400
+        assert local.post("/api/chat/mode", json={"mode": "ask"}).json() == {"ok": True, "mode": "ask"}
         assert local.post("/api/chat/new", json={}).json() == {"ok": True}
         assert local.get("/api/chat").json()["items"] == []
     chat.close()
+
+
+def test_pairing_a_lan_device(vault, fake, monkeypatch):
+    chat = make(vault)
+    monkeypatch.setattr(desk_chat, "session_for", lambda study: chat)
+    monkeypatch.setattr(viewer_http, "lan_ipv4_addresses", lambda: ["192.168.1.5"])
+    from study_harness import store
+    store.write_yaml(vault.vault_yaml, {**vault.vault_config(), "viewer": {"host": "0.0.0.0", "port": 4698}})
+    app = viewer_http.create_app(vault)
+    local = TestClient(app, base_url="http://127.0.0.1:4698", client=("127.0.0.1", 50000))
+    ipad = TestClient(app, base_url="http://192.168.1.5:4698", client=("192.168.1.9", 50000),
+                      headers={"user-agent": "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)"})
+    other = TestClient(app, base_url="http://192.168.1.5:4698", client=("192.168.1.10", 50000))
+    with local, ipad, other:
+        # 只有电脑能生成配对码、看设备；电脑自己不用配对；没有配对码时输什么都不行。
+        assert ipad.get("/api/devices").status_code == 403 and ipad.post("/api/devices/code", json={}).status_code == 403
+        assert local.post("/api/pair", json={"code": "000000"}).status_code == 400
+        assert "没有正在显示的配对码" in ipad.post("/api/pair", json={"code": "123456"}).json()["error"]
+        code = local.post("/api/devices/code", json={}).json()["code"]
+        assert len(code) == 6 and local.get("/api/devices").json()["code_expires_in"] > 0
+        wrong = "000000" if code != "000000" else "111111"
+        assert "还能再试 4 次" in ipad.post("/api/pair", json={"code": wrong}).json()["error"]
+        assert ipad.post("/api/pair", json={"code": code}, headers={"origin": "http://evil.example"}).status_code == 403
+        response = ipad.post("/api/pair", json={"code": f"{code[:3]} {code[3:]}", "name": ""})
+        assert response.status_code == 200 and response.json()["device"]["name"] == "iPad"
+        cookie = response.headers["set-cookie"].lower()
+        assert "httponly" in cookie and "samesite=strict" in cookie and "max-age" in cookie
+        assert ipad.post("/api/pair", json={"code": code}).status_code == 400  # 用过就作废
+        info = ipad.get("/api/chat").json()
+        assert info["access"] == "lan" and info["device"]["name"] == "iPad"
+        assert ipad.post("/api/chat/send", json={"text": "在 iPad 上"}).json()["ok"]
+        wait(chat, idle)
+        assert other.get("/api/chat").status_code == 401  # 另一台没配对的设备
+
+        stored = json.loads((vault.root / desk_access.DEVICES_FILE).read_text(encoding="utf-8"))
+        token = ipad.cookies.get(desk_access.COOKIE)
+        assert token and token not in json.dumps(stored)  # 只存哈希
+        listing = local.get("/api/devices").json()
+        assert listing["urls"] == ["http://192.168.1.5:4698/"] and listing["code_expires_in"] is None
+        device = listing["devices"][0]
+        assert device["name"] == "iPad" and device["last_ip"] == "192.168.1.9" and "token" not in device
+        assert local.post("/api/devices/remove", json={"id": "nope"}).status_code == 404
+        assert local.post("/api/devices/remove", json={"id": device["id"]}).json() == {"ok": True}
+        assert ipad.get("/api/chat").status_code == 401
+
+        # 输错 5 次，配对码作废。
+        code = local.post("/api/devices/code", json={}).json()["code"]
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(4):
+            ipad.post("/api/pair", json={"code": wrong})
+        assert "作废" in ipad.post("/api/pair", json={"code": wrong}).json()["error"]
+        assert ipad.post("/api/pair", json={"code": code}).status_code == 400
+        assert local.post("/api/devices/cancel", json={}).json() == {"ok": True}
+    chat.close()
+
+
+def test_lan_addresses_skip_proxies_and_containers(monkeypatch):
+    monkeypatch.setattr(viewer_http, "_interface_ipv4", lambda: [
+        ("Meta", "198.18.0.1"), ("docker0", "172.17.0.1"), ("tailscale0", "100.101.1.2"), ("wlp99s0", "192.168.1.46")])
+    monkeypatch.setattr(viewer_http.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("172.17.0.1", 0))])
+    assert viewer_http.lan_ipv4_addresses()[:2] == ["192.168.1.46", "100.101.1.2"]
+    assert all(not ip.startswith(("198.18.", "172.17.")) for ip in viewer_http.lan_ipv4_addresses())
+
+
+def test_access_rules():
+    assert desk_access.is_lan("192.168.1.46") and desk_access.is_lan("100.101.1.2") and desk_access.is_lan("fd7a:115c:a1e0::1")
+    assert not desk_access.is_lan("198.18.0.1") and not desk_access.is_lan("8.8.8.8") and not desk_access.is_lan("x")
+    assert desk_access.is_loopback("::ffff:127.0.0.1") and desk_access.is_lan("::ffff:192.168.1.2")
+    for host in ("192.168.1.46", "studybox", "studybox.local", "desk.tailnet-1.ts.net", "[fe80::1]"):
+        assert desk_access.lan_host_name(host.strip("[]")), host
+    for host in ("evil.example", "192.168.1.46.nip.io", "", None):
+        assert not desk_access.lan_host_name(host), host
+    assert desk_access.device_name("  我的   iPad ") == "我的 iPad" and desk_access.device_name("", "Android") == "Android 设备"
 
 
 def test_chat_events_stream(vault, fake):
