@@ -39,8 +39,10 @@ describe('track outline',()=>{
     expect(screen.getByRole('link',{name:/^1\s*计数论证/}).getAttribute('href')).toBe('#/lesson/s1');
     const later=screen.getByText('香农编码定理').closest('div')!;
     expect(later.getAttribute('aria-disabled')).toBeNull();expect(later.className).toBe('planned');
+    fireEvent.click(screen.getByRole('button',{name:'开始'}));
     fireEvent.click(screen.getByRole('button',{name:'加一站'}));
-    expect(seen).toEqual(['给支线「信息与压缩」加一站：']);
+    expect(seen).toEqual(['开始支线「信息与压缩」第 3 站「香农编码定理」。','给支线「信息与压缩」加一站：']);
+    expect(screen.getAllByRole('button',{name:'开始'}).length).toBe(1);
   });
   it('keeps the chapter outline for ordinary courses',()=>{
     render(<OutlineView units={[unit('u1','向量','ready',true),unit('u2','矩阵','ready',false)]}/>);

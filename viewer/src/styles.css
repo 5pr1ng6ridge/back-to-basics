@@ -237,3 +237,4 @@ body.resizing{cursor:col-resize;user-select:none}
 .node-branches ul{margin-bottom:6px!important}.node-branches li{display:flex;justify-content:space-between;gap:10px}.branch-progress{flex:none;color:var(--muted);font-size:.8rem}
 .node-branches>button{padding-left:0}.node-from{color:var(--muted);text-decoration:none}.node-from:hover{color:var(--accent)}
 .station-no{display:inline-block;min-width:1.8em;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+.stations .planned button{flex:none;padding:.15em .7em}
