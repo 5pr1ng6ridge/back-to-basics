@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import difflib
-import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -277,8 +276,10 @@ def network(study: Study) -> dict:
     outlines = {}
     ranges = {}
     indices = {}
-    for cid in study.course_ids(include_explore=False):
+    for cid in study.course_ids():
         course = study.course(cid)
+        if course.is_explore:
+            continue
         courses[cid] = course.meta().get("title") or cid
         outlines[cid] = (course.outline() or {}).get("units", [])
         ranges[cid] = []
@@ -363,7 +364,16 @@ def node_detail(study: Study, id: str) -> dict:
             "status": status(node), "domain": node.fields.get("domain") or None, "captured": None, "fragment": None, "md": "",
             "links_out": g.out(node), "links_in": g.incoming(node)}
     if node.is_fragment:
-        data.update(domain=node.fields.get("domain") or None, captured=str(node.fields.get("captured") or "") or None,
+        from .course import course_summaries, unit_reference
+
+        origin = node.fields.get("from")
+        data["from"] = None
+        if isinstance(origin, dict) and isinstance(origin.get("course"), str) and origin["course"]:
+            data["from"] = unit_reference(study, origin["course"], origin.get("unit"))
+        branch_keys = ("id", "title", "status", "units_done", "units_total")
+        data["branches"] = [{key: row[key] for key in branch_keys} for row in course_summaries(study)
+                            if (row.get("origin") or {}).get("type") == "fragment" and row["origin"]["id"] == id]
+        data.update(captured=str(node.fields.get("captured") or "") or None,
                     fragment={"raw": raw_text(node.sections), "draft": _text(node.sections, DRAFT),
                               "question": _text(node.sections, QUESTION)})
     else:
@@ -407,9 +417,7 @@ def hints(study: Study, text: str, exclude: str | None = None, limit: int = 5) -
 # ---------------------------------------------------------------- 写入
 
 def _dump(front, preamble: str, chunks: list[tuple[str, str]]) -> str:
-    buffer = io.StringIO()
-    notes._yaml().dump(front, buffer)
-    return "---\n" + buffer.getvalue() + "---\n" + preamble + "".join(raw for _, raw in chunks)
+    return "---\n" + notes._dump_frontmatter(front) + "---\n" + preamble + "".join(raw for _, raw in chunks)
 
 
 def _raw_block(text: str) -> str:
@@ -438,21 +446,31 @@ def _lock(study: Study):
     return store.file_lock(study.study_dir / "fragments")
 
 
-def capture_fragment(study: Study, text: str, source: str = "chat") -> dict:
+def capture_fragment(study: Study, text: str, source: str = "chat", *,
+                     origin: dict | None = None, legacy_question: str | None = None) -> dict:
     if not isinstance(text, str) or not text.strip():
         raise ToolError("text 须为非空文本。")
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    if len(text) > MAX_TEXT:
+    if len(text) > MAX_TEXT and legacy_question is None:
         raise ToolError(f"文本超过 {MAX_TEXT} 字符；请分成几条再存。")
     if source not in SOURCES:
         raise ToolError("source 须为 chat 或 desk。")
     folder = fragment_dir(study)
     folder.mkdir(parents=True, exist_ok=True)
     with _lock(study):
+        if legacy_question is not None:
+            for node in _fragments(study):
+                if node.fields.get("legacy_question") == legacy_question:
+                    return {"id": node.id, "path": node.path.relative_to(study.root).as_posix(), "status": status(node)}
         id = _next_id(study, folder)
         path = folder / f"{id}.md"
         at = paths.now_iso()
-        front = {"id": id, "kind": "fragment", "title": "", "source": source, "captured": at, "updated": at}
+        front: dict[str, Any] = {"id": id, "kind": "fragment", "title": "", "source": source,
+                                 "captured": at, "updated": at}
+        if origin is not None:
+            front["from"] = origin
+        if legacy_question is not None:
+            front["legacy_question"] = legacy_question  # A retry can find a fragment saved before archiving.
         result = _dump(front, f"\n# {_clip(text, 20)}\n\n", [(RAW, f"## {RAW}\n\n{_raw_block(text)}\n\n")])
         store.atomic_write_text(path, result)
         notes._CACHE.pop(path, None)
@@ -607,9 +625,20 @@ def _url(study: Study, id: str) -> str | None:
 
 # ---------------------------------------------------------------- MCP
 
-def capture(text: str, source: str = "chat") -> dict:
+def capture(text: str, source: str = "chat", course: str | None = None, unit: str | None = None) -> dict:
+    """存一条碎片或想留待以后再问的问题，可记录来源课程和单元。"""
     study = context.get_study()
-    result = capture_fragment(study, text, source)
+    origin = None
+    if course is not None or unit is not None:
+        if course is not None and not course:
+            raise ToolError("course 须为已有课程的 id。")
+        selected = study.course(course)
+        origin = {"course": selected.id}
+        if unit is not None:
+            from .course import find_unit
+            find_unit(selected, unit)
+            origin["unit"] = unit
+    result = capture_fragment(study, text, source, origin=origin)
     return {**result, "url": _url(study, result["id"])}
 
 
@@ -625,9 +654,9 @@ def nodes(query: str | None = None, status: str | None = None, limit: int = 200)
 
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="capture")
-    def capture_tool(text: str, source: str = "chat") -> dict:
-        """存一条碎片（待归位）。text 为学习者给的原文，逐字保存；source 为 chat 或 desk。随后用 nodes 找相关节点、place 归位。"""
-        return capture(text, source)
+    def capture_tool(text: str, source: str = "chat", course: str | None = None, unit: str | None = None) -> dict:
+        """存一条碎片或想留待以后再问的问题。text 为原文，source 为 chat 或 desk；course/unit 可记录来源，仅给 unit 时使用当前课程。之后用 nodes 找相关节点、place 归位。"""
+        return capture(text, source, course, unit)
 
     @mcp.tool(name="place")
     def place_tool(id: str, title: str, domain: str, links: list[dict], draft: str, question: str) -> dict:

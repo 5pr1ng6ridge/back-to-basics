@@ -52,7 +52,8 @@ def test_upgrade_preserves_layout_data_port_and_is_idempotent(legacy, monkeypatc
     assert not list(backup.rglob('cache'))
     assert store.read_json(backup / 'state.json')['active'] == 'demo'
     assert result == {'backup': result['backup'], 'moved': ['demo-book'], 'merged': [], 'conflicts': [],
-                      'port': context.default_port('demo'), 'explore_created': True}
+                      'port': context.default_port('demo'), 'explore': None,
+                      'fragments_from_questions': 0, 'notes_updated': []}
     assert study.layout() == 2 and not old.exists()
     target = study.library_dir / 'demo-book'
     assert course.material_dir('demo-book') == target
@@ -64,15 +65,15 @@ def test_upgrade_preserves_layout_data_port_and_is_idempotent(legacy, monkeypatc
     assert course.index('demo-book')['pages']['1']['model'] == 'vision'
     assert study.vault_config() == {**original_config, 'viewer': {'port': context.default_port('demo')}}
     assert store.read_json(study.state_json) == {'last': 'demo', 'other': 'preserve'}
-    explore = study.course('explore')
-    assert explore.is_explore and not explore.outline_yaml.exists()
+    assert study.course_ids() == ['demo']
     for relative, data in outside.items():
         assert (study.root / relative).read_bytes() == data
     before = {p.relative_to(study.study_dir): (p.read_bytes(), p.stat().st_mtime_ns)
               for p in study.study_dir.rglob('*') if p.is_file()}
     second = migrate.upgrade_vault(study)
     assert second == {'backup': None, 'moved': [], 'merged': [], 'conflicts': [],
-                      'port': result['port'], 'explore_created': False}
+                      'port': result['port'], 'explore': None,
+                      'fragments_from_questions': 0, 'notes_updated': []}
     after = {p.relative_to(study.study_dir): (p.read_bytes(), p.stat().st_mtime_ns)
              for p in study.study_dir.rglob('*') if p.is_file()}
     assert after == before

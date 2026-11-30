@@ -207,9 +207,6 @@ def test_multi_course_routes_and_empty_home(prepared, monkeypatch):
     store.write_yaml(other.course_yaml, {**prepared.meta(), 'id': 'other', 'title': '另一课程', 'materials': []})
     store.write_yaml(other.outline_yaml, {'v': 1, 'course': 'other', 'units': [{'id': 'u1', 'title': '另一个单元'}]})
     store.atomic_write_text(other.lesson_md('u1'), '# Other lesson')
-    course_module.ensure_explore(prepared.study)
-    store.append_jsonl(prepared.study.questions_jsonl, {'status': 'open'})
-    store.append_jsonl(prepared.study.questions_jsonl, {'status': 'done'})
     prepared.study.set_active('demo')
     calls = []
     original = course_module.course_summaries
@@ -222,12 +219,12 @@ def test_multi_course_routes_and_empty_home(prepared, monkeypatch):
     with TestClient(viewer_http.create_app(prepared.study)) as client:
         data = client.get('/api/courses').json()
         assert calls == [prepared.study]
-        assert data['last'] == 'demo' and data['due'] == 0 and data['questions_open'] == 1
-        assert {c['id'] for c in data['courses']} == {'demo', 'other', 'explore'}
+        assert set(data) == {'last', 'due', 'courses'}
+        assert data['last'] == 'demo' and data['due'] == 0
+        assert {c['id'] for c in data['courses']} == {'demo', 'other'}
         assert client.get('/c/other/api/course').json()['course'] == {
             'id': 'other', 'title': '另一课程', 'kind': 'course', 'rigor': 'undergrad', 'materials': []}
         assert client.get('/c/other/api/lesson/u1').json()['md'] == '# Other lesson'
-        assert client.get('/c/explore/api/course').json()['units'] == []
         assert prepared.study.active_id() == 'demo'
         for endpoint in ('/api/course', '/api/lesson/u1', '/api/events'):
             assert client.get(endpoint).status_code == 404
@@ -240,7 +237,7 @@ def test_multi_course_routes_and_empty_home(prepared, monkeypatch):
     for cid in prepared.study.course_ids():
         context.Course(prepared.study, cid).course_yaml.unlink()
     with TestClient(viewer_http.create_app(prepared.study)) as client:
-        assert client.get('/api/courses').json() == {'last': None, 'due': 0, 'questions_open': 1, 'courses': []}
+        assert client.get('/api/courses').json() == {'last': None, 'due': 0, 'courses': []}
         assert client.get('/').status_code == 200
 
 

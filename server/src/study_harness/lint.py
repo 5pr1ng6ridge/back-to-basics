@@ -286,7 +286,7 @@ def lint_markdown(course, md: str, *, unit: str | None = None, kind: str = "less
         except Exception as exc:
             errors.append(f"L{line}: 引用 {match[1]} 无法解析：{exc}")
             continue
-        if entry and not course.is_explore and not _in_unit(entry, sid, printed, index):
+        if entry and course.kind == "course" and not _in_unit(entry, sid, printed, index):
             warnings.append(f"L{line}: 引用 {match[1]} 超出本单元印刷页范围及 extra_sources。")
     for match in re.finditer(r"cite:[^\s)>]+", prose):
         if not any(lo <= match.start() < hi for lo, hi in linked):

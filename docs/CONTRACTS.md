@@ -165,9 +165,9 @@ Attempt `answer` shapes: numeric/expr → string; vector → array of strings; m
 
 ---
 
-# v0.2 — multi-course vault, shared library, explore, cross-material planning
+# v0.2 — multi-course vault, shared library, tracks, cross-material planning
 
-This section **supersedes** the earlier text wherever they conflict. Owners: W1 core, W2 viewer/hooks/notes, W3 knowledge map, W4 viewer frontend. Already done by the parent (do not rewrite): `context.py`, `schemas/state/{course,index,outline,progress,map,question}.schema.json`, `tests/conftest.py` (fixture material is now at `.study/library/demo-book/index.json`), `server.py` MODULES (adds `migrate`, `materialmap`, `concepts`, `explore`).
+This section **supersedes** the earlier text wherever they conflict.
 
 ## Vault layout 2
 
@@ -175,41 +175,49 @@ This section **supersedes** the earlier text wherever they conflict. Owners: W1 
 .study/
   vault.yaml            # + viewer: {port: 4698}  (vault-level; one viewer per vault)
   state.json            # {"last": "<course id>"}  (legacy key "active" is read as last)
-  srs.json srs-log.jsonl questions.jsonl
+  srs.json srs-log.jsonl
   library/<sid>/        # shared materials: index.json text/ ocr/ cache/ map.yaml sizes.json
-  <course>/             # course.yaml outline.yaml progress.json attempts.jsonl sessions.jsonl lessons/
-  explore/              # built-in course, course.yaml kind: explore; one unit per topic
+  <course>/             # course or track: course.yaml outline.yaml progress.json attempts.jsonl sessions.jsonl lessons/
 ```
-Reserved course ids: `library`, `explore` (`explore` is created only by `course.ensure_explore`). A layout-1 vault (materials under `.study/<course>/materials/<sid>/`) still works through path fallback in `Study.material_dir`; `vault_upgrade` moves it to layout 2.
+The reserved course ids are `library` and `explore`. A layout-1 vault (materials under `.study/<course>/materials/<sid>/`) still works through path fallback in `Study.material_dir`; `vault_upgrade` moves it to layout 2.
 
 ## context (done)
 
-- `Study`: `library_dir, material_dir(sid), index_json(sid), text_dir(sid), ocr_dir(sid), cache_dir(sid), map_yaml(sid), questions_jsonl, material_ids(), index(sid)` (ToolError if missing), `material(sid) -> {id,type,title,short,pdf}` (library metadata; title/short from index.json, else from any course.yaml), `material_courses(sid), layout() -> 1|2, course_ids(include_explore=True), last_id(), active_id(), set_active(cid), course(cid=None), viewer_port()`.
-- `Course`: material path methods delegate to the library; `material(sid)` returns library metadata for ANY library material (ToolError only if not in the library); `attached(sid)` = listed in this course.yaml; `kind` ('course'|'explore'), `is_explore`; `viewer_port()` = vault port.
+- `Study`: `library_dir, material_dir(sid), index_json(sid), text_dir(sid), ocr_dir(sid), cache_dir(sid), map_yaml(sid), material_ids(), index(sid)` (ToolError if missing), `material(sid) -> {id,type,title,short,pdf}` (library metadata; title/short from index.json, else from any course.yaml), `material_courses(sid), layout() -> 1|2, course_ids(), regular_course_ids(), last_id(), active_id(), set_active(cid), course(cid=None), viewer_port()`.
+- `Course`: material path methods delegate to the library; `material(sid)` returns library metadata for ANY library material (ToolError only if not in the library); `attached(sid)` = listed in this course.yaml; `kind` (`course` | `track` | legacy `explore`), `is_track`, `is_explore` (legacy compatibility); `viewer_port()` = vault port.
 - Current course: explicit arg > this process's `set_active` > state.json `last` > the only regular course. `course_open(course=...)` must call `study.set_active`. Hooks (separate processes) only see state.json `last`.
 - `context.EXPLORE_ID = "explore"`, `context.RESERVED_IDS`, `context.default_port(course_id)` (layout-1 port, used only by migration).
 
 ## Schema changes (done)
 
-- course.yaml: `kind: course|explore`; `viewer` deprecated (ignored).
+- `course.yaml` uses `kind: course|track|explore`, with `explore` accepted for unmigrated vaults. Track metadata includes `goal` (non-empty string), `status` (`active`, `paused`, or `done`, default `active`), and optional `origin`. An origin is exactly one of `{fragment}` or `{course, unit}` and may include `quote` up to 500 characters. Promotion records `promoted` as an ISO date and preserves track metadata. `viewer` is deprecated.
 - index.json: optional `title`, `short` (ingest writes them).
-- outline unit: id pattern `^[a-z][0-9A-Za-z.\-]*$`; only `id,title` required (`pages` optional); new `mode: learn|bridge|check|skip` (skip ⇒ `skip_reason` required), `requires_concepts: [note id]`, `question` (explore), `related: [{course, unit}]`. Outline-level `skipped: [{sid, section?, printed?, reason}]`.
-- progress bookmark step adds `diagnostic`, `explore`.
+- outline unit: id pattern `^[a-z][0-9A-Za-z.\-]*$`; only `id,title` required (`pages` optional); new `mode: learn|bridge|check|skip` (skip ⇒ `skip_reason` required), `requires_concepts: [note id]`, `question`, `related: [{course, unit}]`. Outline-level `skipped: [{sid, section?, printed?, reason}]`.
+- Progress bookmark steps include `diagnostic` and `track`. Existing `explore` bookmarks remain valid.
 - new `map` (`.study/library/<sid>/map.yaml`): `{v, sid, sections:[{id, title, printed|pdf:[a,b], kind: core|example|application|exercise|review|appendix|aside, concepts:[id], uses?:[id], level?, note?}]}`.
-- new `question` (line of questions.jsonl): `{id, at, text, status: open|done|dropped, course?, unit?, closed?, topic?, note?}`.
 
 ## W1 — core (course.py, pages.py, transcripts.py, lint.py, migrate.py; lessons.py only if needed)
 
 - Materials are library-level. Every page/transcript/search tool accepts any library sid (no "attached to course" requirement). `text_search(query, sid=None, regex=False, limit=20, scope="course")`: scope `course` = current course's attached materials, `all` = whole library.
 - `source_ingest(sid, pdf_path, title=None, short=None)`: writes into `.study/library/<sid>/` (index has title/short) and attaches to the current course. Same sid + same sha256 already in library ⇒ no re-extraction, just attach (+ update title/short if given). Same sid, different sha ⇒ ToolError (choose another sid).
 - `source_attach(sid)` attaches an existing library material to the current course; `source_list()` → `{materials:[{id,title,short,page_count,transcribed:int,courses:[id],has_map:bool}]}`.
-- Parent already added to course.py (W1 keeps the signatures): `ensure_explore(study) -> Course` and `course_summaries(study) -> list[{id,title,kind,units_total,units_done,bookmark,next_ready,pending,recent}]` (shared by `course_list`, `/api/courses`, `home_update`; W1 must make `get_units` tolerate units without `pages`).
-- `ensure_explore` idempotently creates `.study/explore/` (course.yaml `{v:1,id:explore,title:自由探索,kind:explore,language:zh,rigor:undergrad,materials:[],created}`, empty progress). The outline schema has `units minItems 1`: write no outline.yaml until the first topic (explore code tolerates a missing outline). `vault_init` calls it. `course_create` rejects reserved ids; it sets this process's current course.
-- `course_list()` → `{last, current, courses:[{id,title,kind,units_total,units_done,bookmark,next_ready:{id,title}|None,pending:int}]}` (explore included, kind marks it).
-- `course_get(course=None)` additionally returns `kind`, `others:[{id,title,kind,bookmark}]` (other courses, brief), `upgrade_needed: bool` (layout 1), and keeps `viewer` = `viewer_http.viewer_url(course)` after `ensure_viewer`.
-- outline_save: material sids in `pages`/`extra_sources`/`skipped` must exist in the library (not necessarily attached). `mode: skip` units count as satisfied prereqs (in `get_units` state computation and in `update_progress` unlocking; also unlock dependents when an outline is saved whose prereqs are all done-or-skip). `get_units` items add `mode` (default learn) and keep `pages` only when present. Explore course: outline may be missing.
-- lint cites: sid must exist in the library (error otherwise). Explore lessons: no range warning. Regular lessons: out-of-unit-range warning as before; unit sources are `pages` + `extra_sources`.
-- `migrate.py`: `def upgrade_vault(study) -> dict` + tool `vault_upgrade()`. Idempotent, holds file locks, never touches notes outside `.study/`: (0) copy `.study` (excluding `*/cache/`) to `<vault>/.study-backup/<timestamp>/` (Obsidian hides dot folders) and return its path; (1) move each `.study/<course>/materials/<sid>/` to `.study/library/<sid>/` (if the library target exists with the same sha256: merge missing files from legacy then remove the legacy dir; different sha ⇒ report conflict, leave both); add `title`/`short` into index from course.yaml; (2) if vault.yaml has no `viewer.port`, pin the old one: the `viewer.port` of the last/only course.yaml, else `context.default_port(last or first course id)`; (3) `ensure_explore`; (4) state.json `active`→`last`; (5) return `{backup, moved:[sid], merged:[...], conflicts:[...], port, explore_created: bool}`. Must preserve vault.yaml formatting/other keys (load+dump via store yaml helpers is fine).
+- `vault_init` creates an empty vault. `course_create` rejects reserved ids and selects the new course for this conversation.
+- `course_list()` returns `{last, current, courses}`. `course_summaries(study)` supplies the rows for that tool, `/api/courses`, and `home_update`. Every row contains `{id,title,kind,units_total,units_done,bookmark,next_ready,pending}`. `next_ready` is `{id,title}` or `null`. Track rows also contain `{goal,status,origin,created}`.
+- `course_get(course=None)` additionally returns `kind`, `others:[{id,title,kind,bookmark}]`, and `upgrade_needed`, which is true for layout 1, an unmigrated explore course, or an existing `questions.jsonl`. It reports missing state files and includes `viewer` after `ensure_viewer`. For tracks it also returns `goal`, `status`, and the resolved `origin`.
+- `outline_save` requires sids in `pages`, `extra_sources`, and `skipped` to exist in the library. `mode: skip` units satisfy prerequisites. Saving an outline or completing a unit unlocks eligible units. `get_units` includes `mode` (default `learn`) and includes `pages` when present.
+- Citations must reference existing library material. Regular course lessons warn about pages outside the unit's `pages` and `extra_sources`. Tracks may cite any library pages without the unit range warning, and promotion applies regular course linting.
+
+## Tracks and upgrade
+
+- `track_create(id, title, goal, stations, origin=None)` creates and selects a track. `id` follows the course slug rules and must be unique. Start with 3–5 stations. The tool accepts 1–8, each a title string or `{title, objectives?, concepts?, question?}`. It validates the course, outline, progress, and origin target before saving. It numbers stations `s1`, `s2`, …, sets `chapter` to the track title, and opens all stations as `ready` with a `null` bookmark. Tracks start with an empty materials list. A fragment origin adds a unique `branches` backlink to the fragment frontmatter. The result is `{course, title, units, url}`, where `url` is `null` if the viewer URL is unavailable.
+- `track_update(track=None, add=None, status=None, goal=None, title=None, promote=False)` defaults to the current track. It appends stations as `sN`, up to 40 total, and renaming a track updates each station's chapter. `promote=True` requires a textbook attached with `source_attach` and changes the kind to `course`. The result is `{course, kind, status, goal, units}`.
+- A resolved origin (`OriginRef`) is `{type: "fragment", id, title}` or `{type: "unit", course, unit, title, course_title}`. Titles that cannot be resolved are `null`. `quote` is included if present. A track without an origin returns `origin: null`.
+- `capture` stores parked questions as fragments, optionally recording their course and unit. See `NODES.md` for the frontmatter and node endpoint. `topic_create`, `question_add`, `question_list`, and `question_close` have been removed.
+- `vault_upgrade()` backs up `.study` to `<vault>/.study-backup/<timestamp>/`, excluding caches and locks. It moves legacy material folders to the shared library, merges equal-hash copies, reports differing hashes as conflicts, and pins the old viewer port if needed. It moves the legacy state key `active` to `last`.
+- The upgrade removes an empty `.study/explore/`. If it has outline units, lessons, or attempts, it changes the course to an active track titled `自由探索（旧专题）` with goal `旧的自由探索专题`, preserving the existing unit ids and records.
+- Open `questions.jsonl` rows become seed fragments with `source: chat`. A surviving course association is copied into `from` along with its unit when present. The original file, including done and dropped rows, is archived as `questions.migrated.jsonl`.
+- When explore is removed, `last: explore` is replaced with the regular course that has the latest bookmark, or cleared if none has a bookmark. The upgrade removes `explore` from note `courses` frontmatter and preserves the body byte for byte.
+- The result is `{backup, moved, merged, conflicts, port, explore, fragments_from_questions, notes_updated}`. `explore` is `"removed"`, `"converted"`, or `null`. `notes_updated` lists vault-relative paths. Repeating a completed upgrade makes no further changes and returns `backup: null`.
 
 ## W2 — viewer HTTP, attempts, hooks, notes, scripts/serve_viewer.py
 
@@ -222,10 +230,10 @@ HTTP (JSON):
 | `GET /health` | `{"app":"study-harness","root":posix,"version":"0.2.0"}` |
 | `GET /` , `/c/{course}/` | viewer index.html (`/c/{course}` without slash → 307 to slash); unknown course → 404 page |
 | `GET /assets/{path}`, `/c/{course}/assets/{path}` | built assets (Vite `base: './'` makes them relative) |
-| `GET /api/courses` | `{"last":id|null,"due":int,"questions_open":int,"courses":[{"id","title","kind","units_total","units_done","bookmark","next_ready":{"id","title"}|null,"pending":int,"recent":[{"id","title"}] (explore: latest 5 topics)}]}` |
+| `GET /api/courses` | `{last, due, courses}`, with `courses` from `course_summaries(study)`. `last` is a course id or `null`, and `due` is an integer. |
 | `GET /api/materials/{sid}` and `/c/{course}/api/materials/{sid}` | `{"sid","title","short","page_count","printed":[label|null per page, index 0 = PDF page 1],"sizes":[[w,h] in PDF points per page]}` (sizes cached in `library/<sid>/sizes.json`, computed with pypdfium2 under the pages module PDFium lock) |
 | `GET /api/page/{sid}/{pdf}.png`, `/api/resolve/{sid}/{printed}`, `/api/printed/{sid}/{pdf}` and the same under `/c/{course}/api/...` | as v0.1, any library material |
-| `GET /c/{course}/api/course` | as v0.1 `/api/course` + `"kind"`; materials = attached materials |
+| `GET /c/{course}/api/course` | `{course, units, bookmark}`. `course` contains `{id,title,kind,rigor,materials}`, with attached materials only. A track adds `{goal,status,origin}`. |
 | `GET /c/{course}/api/lesson/{unit}` | as v0.1 |
 | `GET /c/{course}/api/attempts/{unit}` | `{"items":{"<local id>":{"answer":<latest viewer answer, else latest answer>,"verdict","detail":str|null,"at":<latest record at>,"count":<number of viewer submissions>,"reviewed":bool (latest record via chat)}}}`. Never reads keys. |
 | `POST /c/{course}/api/attempt` | as v0.1 |
@@ -234,16 +242,16 @@ HTTP (JSON):
 Old root paths `/api/course`, `/api/lesson/*`, `/api/attempt`, `/api/events` are removed (the frontend uses relative `api/...`).
 
 - attempts.py: `def latest_by_item(course, unit) -> dict` (the `items` object above). `attempts_pending(course=None)`: course id optional (default current course).
-- hooks_cli: session-start lists every course (explore summarized: topic count, open questions) with bookmark one-liners, due cards, pending viewer attempts per course, the last-used course, and tells the agent to confirm which course this conversation continues and call `course_open(course=...)` before teaching. prompt-submit previews pending attempts across all courses labeled with the course id (still non-consuming) and instructs `attempts_pending(course=<id>)`. Keep hooks light (no MCP/heavy imports) and tolerant of layout 1 and 2.
-- notes: `home_update(study)` shows every regular course (title, done/total, bookmark position + note, `[继续](viewer_url)`, next ready unit), an explore section (recent topics, open questions count), due reviews. `note_upsert(..., cites=None, cites_mode="merge")`: merge = union with existing cites (stable order); `replace` = old behavior; the `出处` section is regenerated from the resulting list. `_resolve_cites` accepts any library material. Placement order (not auto-created) adds `记号与材料对照` right before `相关链接` for concept-like kinds. MOC/home links use the new viewer URL.
+- `hooks_cli` session-start shows courses with bookmark details and one `支线「<title>」：<done>/<total> 站` line per track, plus due cards, pending attempts, and the last-used course. It asks the agent to call `course_open(course=...)` before teaching. Prompt-submit previews pending attempts across courses without consuming them and instructs `attempts_pending(course=<id>)`.
+- `home_update(study)` shows progress, bookmark, next ready unit and a continue link for each regular course. The `支线` section shows active tracks first and paused tracks second. Each track line includes its MOC link, station progress, fragment origin link when resolvable, `已搁置` when paused, and a continue link. The section is omitted when there are no active or paused tracks.
+- `note_upsert(..., cites=None, cites_mode="merge")` attaches notes to the current course or track and validates `fields.source_fragment`. `merge` combines cites in stable order, and `replace` replaces them. The `出处` section is regenerated. Cites can use any library material. For concept-like notes, optional `记号与材料对照` appears before `相关链接`.
 - `scripts/serve_viewer.py <vault>`: vault-level viewer (no course argument needed).
 
-## W3 — knowledge map (materialmap.py, concepts.py, explore.py + tests)
+## Knowledge map (`materialmap.py`, `concepts.py`)
 
 - `material_map_get(sid)` → `{sid, map: dict|None, yaml: str, sections: int}`; `material_map_save(sid, yaml_text)` → `{ok, errors, warnings, sections}`: schema `map`; ids unique; ranges inside the material (printed resolvable via labels, in order); overlapping ranges = warning; writes `study.map_yaml(sid)` under its lock.
 - `outline_coverage(sid=None)` for the current course: for each material referenced by the outline (or just `sid`) that has a map, classify every map section: `covered` (overlaps a unit's `pages`/`extra_sources` range; list `[{unit, mode}]`), `skipped` (outline `skipped` by section id or range), `unassigned`. Return `{materials:[{sid, sections:[{id,title,printed|pdf,kind,status,units}]}], summary:{covered,skipped,unassigned}, no_map:[sid]}`.
 - `concept_status(concepts=None, query=None, limit=50)`: concept ids from the list, or matched by note id/title/alias substring for `query`, or (neither) all concepts found in notes, maps and outlines (capped by limit). For each: `{id, note:{title,path,kind,status,understanding,understand,compute,prove}|None, srs:[{card,type,due,stability,difficulty,reps,lapses,last_review}], units:[{course,unit,title,state,mode}]` (outline units whose `concepts` include it, all courses), `materials:[{sid,section,title,printed|pdf,kind}]` (maps whose concepts include it), `used_by:[{sid,section}]` (maps whose uses include it), `evidence:{attempts,correct,partial,incorrect,pending,last_at}` (attempts in units listing the concept, all courses; count each item's latest record only)`}`. Read-only, never raises for a missing note.
-- explore.py (uses `course.ensure_explore`): `topic_create(title, question, concepts=None, related=None)` appends a unit `{id: "t-YYYYMMDD-N", title, chapter: "自由探索", question, concepts, related}` to the explore outline (bypass `outline_save` page checks; still schema-valid), marks it active with bookmark step `explore`, sets this process's current course to explore, returns `{unit, course: "explore", url}`. `question_add(text, course=None, unit=None)`, `question_list(status="open", limit=50)`, `question_close(id, status="done", topic=None, note=None)`; questions.jsonl under its lock; schema `question`.
 
 ## W4 — viewer frontend
 

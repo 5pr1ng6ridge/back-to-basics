@@ -17,10 +17,10 @@ log = logging.getLogger("study_harness")
 INSTRUCTIONS = """\
 学习工具箱（back_to_basics）。所有课程状态都只能通过这些工具读写，不要直接编辑 .study/ 下的文件。
 开始时先调用 course_get()；若提示找不到学习库，用 course_open(root=<当前工作目录>)。
-学习库可有多门课程，每个对话各自绑定一门：用 course_list() 查看，用 course_open(course=...) 切换；自由提问用 explore 课程。
+学习库可有多门课程和支线，每个对话各自绑定一门：用 course_list() 查看，用 course_open(course=...) 切换。用 track_create 开始支线，用 track_update 增加站点或调整状态。
 引用课本时只写印刷页码（cite:<材料id>/<印刷页>），PDF 页码与 Obsidian 链接由工具生成。
 判题与矩阵计算用 math_check / math_compute，不要心算。
-学习者说「记一下：……」，或提示里有待归位碎片时，用 capture / nodes / place 存下并归位（见 capture skill）。
+用 capture 存下随手记录或想留待以后再问的问题，可附上来源课程和单元。用 nodes / place 查看并归位碎片（见 capture skill）。
 """
 
 # Feature modules, in registration order. Missing modules are skipped (useful while developing).
@@ -36,7 +36,7 @@ MODULES = [
     "migrate",      # vault_upgrade
     "materialmap",  # material_map_get, material_map_save, outline_coverage
     "concepts",     # concept_status
-    "explore",      # topic_create, question_add, question_list, question_close
+    "tracks",       # track_create, track_update
     "nodes",        # capture, place, nodes
 ]
 

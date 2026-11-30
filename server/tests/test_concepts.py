@@ -31,7 +31,7 @@ def test_missing_data_explicit_without_current_course(vault, monkeypatch):
     assert result == [{"id": "unknown", "note": None, "srs": [], "units": [], "materials": [], "used_by": [],
                        "evidence": {"attempts": 0, "correct": 0, "partial": 0, "incorrect": 0, "pending": 0, "last_at": None}}]
     assert not vault.srs_json.exists()
-    assert not vault.questions_jsonl.exists()
+    assert not (vault.study_dir / 'questions.jsonl').exists()
 
 
 def test_all_sources_cross_course_evidence_and_read_only(course, monkeypatch):

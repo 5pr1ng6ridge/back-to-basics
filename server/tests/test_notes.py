@@ -218,24 +218,28 @@ def test_optional_notation_section_order(vault, kind):
     assert order.index('用途') < order.index('记号与材料对照') < order.index('相关链接')
 
 
-def test_home_lists_all_courses_and_explore(vault, course):
-    from study_harness import context, course as course_module
+def test_home_lists_regular_courses_and_unfinished_tracks(vault, course):
+    from study_harness import context, nodes, tracks
     _outline(course)
     other = context.Course(vault, 'calculus')
     store.write_yaml(other.course_yaml, {**course.meta(), 'id': 'calculus', 'title': '微积分'})
     store.write_yaml(other.outline_yaml, {'v': 1, 'course': 'calculus', 'units': [{'id': 'u1', 'title': '极限'}]})
-    explore = course_module.ensure_explore(vault)
-    store.write_yaml(explore.outline_yaml, {'v': 1, 'course': 'explore', 'units': [
-        {'id': f't{i}', 'title': f'探索{i}'} for i in range(7)]})
-    store.append_jsonl(vault.questions_jsonl, {'id': 'q1', 'status': 'open'})
-    store.append_jsonl(vault.questions_jsonl, {'id': 'q2', 'status': 'done'})
+    tracks.track_create('a-paused', '矩阵', '理解矩阵', ['定义'])
+    tracks.track_update(status='paused')
+    fragment = nodes.capture('维数是什么')
+    tracks.track_create('b-active', '维数', '理解维数', ['定义', '例子'], origin={'fragment': fragment['id']})
+    tracks.track_create('c-done', '导数', '理解导数', ['定义'])
+    tracks.track_update(status='done')
     result = notes.home_update(vault)
     text = store.read_text(vault.root / result['path'])
     assert '演示课程' in text and '微积分' in text and '进度：1/4' in text
-    assert '下一步：u1 极限' in text and '开放问题：1' in text
+    assert '下一步：u1 极限' in text and '开放问题' not in text
     assert '/c/demo/#/lesson/u2' in text and '/c/calculus/' in text
-    assert '/c/explore/#/lesson/t6' in text and '探索0' not in text
-    assert text.index('探索6') < text.index('探索5')
+    main, branches = text.split('## 支线')
+    assert '[[40-课程/维数/MOC|维数]] · 0/2 站 · 起点 [[维数是什么]]' in branches
+    assert '[[40-课程/矩阵/MOC|矩阵]] · 0/1 站 · 已搁置' in branches
+    assert branches.index('/c/b-active/') < branches.index('/c/a-paused/')
+    assert '/c/a-paused/' not in main and '/c/b-active/' not in main and '/c/c-done/' not in text
     moc = notes.moc_regen(course)
     assert '/c/demo/' in store.read_text(vault.root / moc['path'])
 

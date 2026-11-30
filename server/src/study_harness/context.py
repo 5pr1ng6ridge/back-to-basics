@@ -61,11 +61,6 @@ class Study:
         return self.study_dir / "srs-log.jsonl"
 
     @property
-    def questions_jsonl(self) -> Path:
-        """Open questions parked for free exploration (explore.question_add)."""
-        return self.study_dir / "questions.jsonl"
-
-    @property
     def library_dir(self) -> Path:
         return self.study_dir / "library"
 
@@ -154,12 +149,14 @@ class Study:
 
     # --- courses -------------------------------------------------------------------
 
-    def course_ids(self, *, include_explore: bool = True) -> list[str]:
+    def course_ids(self) -> list[str]:
         if not self.study_dir.is_dir():
             return []
-        ids = sorted(d.name for d in self.study_dir.iterdir()
-                     if d.is_dir() and d.name not in {"library"} and (d / "course.yaml").is_file())
-        return ids if include_explore else [i for i in ids if i != EXPLORE_ID]
+        return sorted(d.name for d in self.study_dir.iterdir()
+                      if d.is_dir() and d.name != "library" and (d / "course.yaml").is_file())
+
+    def regular_course_ids(self) -> list[str]:
+        return [cid for cid in self.course_ids() if Course(self, cid).kind == "course"]
 
     def last_id(self) -> str | None:
         """The course chosen most recently by any session (state.json)."""
@@ -168,7 +165,7 @@ class Study:
         for key in ("last", "active"):
             if st.get(key) in ids:
                 return st[key]
-        regular = self.course_ids(include_explore=False)
+        regular = self.regular_course_ids()
         return regular[0] if len(regular) == 1 else None
 
     def active_id(self) -> str | None:
@@ -196,7 +193,7 @@ class Study:
     def course(self, cid: str | None = None) -> "Course":
         cid = cid or self.active_id()
         if not cid:
-            ids = self.course_ids(include_explore=False)
+            ids = self.course_ids()
             if not ids:
                 raise ToolError("学习库里还没有课程：先用 course_create 创建。")
             raise ToolError(f"有多门课程 {ids}，请用 course_open(course=...) 选择本次对话的课程，或在参数里指定 course。")
@@ -286,6 +283,10 @@ class Course:
     @property
     def kind(self) -> str:
         return (store.read_yaml(self.course_yaml, {}) or {}).get("kind", "course")
+
+    @property
+    def is_track(self) -> bool:
+        return self.kind == "track"
 
     @property
     def is_explore(self) -> bool:

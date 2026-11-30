@@ -92,10 +92,45 @@
     "kind": {
       "enum": [
         "course",
+        "track",
         "explore"
       ],
       "default": "course",
-      "description": "explore = the built-in free-exploration course; one topic per unit"
+      "description": "explore is accepted for legacy vaults before migration."
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fragment": {"type": "string", "minLength": 1},
+        "course": {"type": "string", "minLength": 1},
+        "unit": {"type": "string", "minLength": 1},
+        "quote": {"type": "string", "maxLength": 500}
+      },
+      "oneOf": [
+        {
+          "required": ["fragment"],
+          "not": {"anyOf": [{"required": ["course"]}, {"required": ["unit"]}]}
+        },
+        {
+          "required": ["course", "unit"],
+          "not": {"required": ["fragment"]}
+        }
+      ]
+    },
+    "status": {
+      "enum": ["active", "paused", "done"],
+      "default": "active"
+    },
+    "promoted": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   }
 }

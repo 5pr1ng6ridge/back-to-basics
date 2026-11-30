@@ -2,8 +2,6 @@
 
 目标：在书桌或 AI 对话里随手存一段内容（碎片），AI 把它归到一个领域、连上已有节点、写理解草稿并提一个问题；书桌能打开任一节点，看到它「连到」和「被谁连到」的节点并点过去。
 
-v1 是叠加：现有课程、讲义、作答、笔记格式和 43 个工具都不改；不修改学习库里已有的文件（包括 `vault.yaml` 和 `AGENTS.md`）。
-
 ## 节点
 
 节点 = 学习库里带 `id` 的笔记，或一条碎片。
@@ -22,7 +20,9 @@ v1 是叠加：现有课程、讲义、作答、笔记格式和 43 个工具都�
 id: f-20261125-1
 kind: fragment
 title: 矩阵求逆和撤销操作
-source: desk            # desk | chat
+source: chat            # desk | chat
+from: {course: linear-algebra, unit: u2}
+branches: [inverse-matrices]
 captured: '2026-11-25T12:00:00+08:00'
 placed: '2026-11-25T12:03:00+08:00'   # 归位后才有
 domain: 理学/数学                     # 归位后才有
@@ -54,6 +54,7 @@ updated: '2026-11-25T12:03:00+08:00'
 
 - 待归位时只有 `原文` 一段；`title` 为空字符串，`# 标题` 行用原文前 20 个字符。
 - 「原文」由工具逐字写入，之后任何工具都不改它。
+- `from` 可选，记录暂存疑问时的课程 id 和可选的单元 id。`branches` 可选，按创建顺序记录以此碎片为起点的支线 id，同一个 id 只存一次。书桌按支线的 `origin.fragment` 读取关联。
 - 「相关」段由 `links` 生成（目标节点的标题做双链，Obsidian 关系图可见）；每次归位重写。
 - 「理解（草稿）」不是受保护的「我的理解」：AI 可以写，但学习者改过后不再覆盖（见下文）。
 
@@ -81,9 +82,9 @@ updated: '2026-11-25T12:03:00+08:00'
 
 ## MCP 工具（新增 3 个）
 
-### `capture(text: str, source: str = "chat") -> dict`
+### `capture(text: str, source: str = "chat", course: str | None = None, unit: str | None = None) -> dict`
 
-存一条碎片（待归位）。`text` 去首尾空白后非空、不超过 20000 字符；`source` 为 `chat` 或 `desk`。返回 `{id, path, status: "seed", url}`。`url` 为书桌节点页地址（书桌没启动时为 `null`，不影响保存）。
+存一条待归位碎片，也可暂存「以后再问」的疑问。`text` 去首尾空白后非空且不超过 20000 字符。`source` 为 `chat` 或 `desk`。指定 `course` 或 `unit` 时校验课程和单元，然后写入 `from`。只给 `unit` 时使用当前课程。返回 `{id, path, status: "seed", url}`，`url` 为书桌节点页地址，书桌没启动时为 `null`。
 
 ### `place(id: str, title: str, domain: str, links: list[{id, why}], draft: str, question: str) -> dict`
 
@@ -118,6 +119,8 @@ updated: '2026-11-25T12:03:00+08:00'
   "id": "f-20261125-1", "kind": "fragment", "title": "…", "path": "05-碎片/….md",
   "status": "placed", "domain": "理学/数学", "captured": "…",
   "fragment": {"raw": "…", "draft": "…", "question": "…"},
+  "from": {"course": "linear-algebra", "unit": "u2", "course_title": "线性代数", "title": "矩阵"},
+  "branches": [{"id": "inverse-matrices", "title": "逆矩阵", "status": "active", "units_done": 1, "units_total": 3}],
   "md": "…",
   "links_out": [{"id": "inverse-matrix", "title": "逆矩阵", "kind": "concept", "why": "…"},
                 {"title": "矩阵乘向量", "missing": true}],
@@ -125,7 +128,8 @@ updated: '2026-11-25T12:03:00+08:00'
 }
 ```
 
-- `fragment` 只在碎片上有（无对应段时为空字符串）；碎片的 `md` 为空字符串。
+- `fragment`、`from`、`branches` 只在碎片上有。`fragment` 无对应段时用空字符串。碎片的 `md` 为空字符串。
+- `from` 未记录时为 `null`，未记录单元时 `unit` 为 `null`。`title` 是单元标题，`course_title` 是课程标题，无法解析的标题为 `null`。`branches` 列出以该碎片为起点的支线，没有关联时为 `[]`。
 - 笔记的 `md` 是去掉 frontmatter 和第一行 `# 标题` 的正文，并做以下转换，前端直接按 Markdown（KaTeX）渲染：能解析的 `[[X|显示名]]` → `[显示名](node:<URL 编码的 id>)`；解析不到的 → 显示名纯文本；课本 PDF 双链 → 显示名纯文本；Obsidian 注释 `%%…%%` 删除；正文为空的段落（只有标题）保留标题。
 - `links_out` 的顺序：碎片 `links` 在前，其余按出现顺序；`links_in` 按标题排序。
 

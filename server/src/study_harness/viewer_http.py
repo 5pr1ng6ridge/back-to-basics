@@ -296,10 +296,7 @@ def create_app(course_or_study) -> Starlette:
             due = srs.due_count(study)
         except ImportError:
             due = 0
-        questions = store.read_jsonl(study.questions_jsonl)
-        return JSONResponse({"last": study.last_id(), "due": due,
-                             "questions_open": sum(q.get("status") == "open" for q in questions),
-                             "courses": course_summaries(study)})
+        return JSONResponse({"last": study.last_id(), "due": due, "courses": course_summaries(study)})
 
     def course_get(request):
         course = request_course(request)
@@ -310,9 +307,12 @@ def create_app(course_or_study) -> Starlette:
             material = course.material(m["id"]) if index else m
             materials.append({"id": m["id"], "title": material.get("title", ""), "short": material.get("short", ""),
                               "type": material.get("type", "pdf"), "page_count": index.get("page_count")})
-        return JSONResponse({"course": {"id": course.id, "title": meta["title"], "kind": course.kind,
-                                        "rigor": meta.get("rigor", "undergrad"), "materials": materials},
-                             "units": _units(course), "bookmark": course.progress().get("bookmark")})
+        data = {"id": course.id, "title": meta["title"], "kind": meta.get("kind", "course"),
+                "rigor": meta.get("rigor", "undergrad"), "materials": materials}
+        if data["kind"] == "track":
+            from .course import track_fields
+            data.update(track_fields(study, meta))
+        return JSONResponse({"course": data, "units": _units(course), "bookmark": course.progress().get("bookmark")})
 
     def lesson_get(request):
         course = request_course(request)

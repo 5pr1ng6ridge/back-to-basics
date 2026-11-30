@@ -156,21 +156,13 @@ def test_course_get_reports_viewer_error(course, services, monkeypatch):
     assert any("outline.yaml" in entry["file"] for entry in result["invalid"])
 
 
-def test_reserved_ids_and_explore_creation(vault, tmp_path):
+def test_reserved_ids_and_empty_vault_init(vault, tmp_path):
     for cid in ('library', 'explore'):
         with pytest.raises(ToolError, match='保留'):
             courses.course_create(cid, '不能创建')
-    explore = courses.ensure_explore(vault)
-    assert explore.is_explore
-    assert explore.meta()['title'] == '自由探索'
-    assert not explore.outline_yaml.exists()
-    assert courses.get_units(explore) == []
-    assert schemas.validate_state('course', explore.meta()) == []
-    stamp = explore.progress_json.stat().st_mtime_ns
-    courses.ensure_explore(vault)
-    assert explore.progress_json.stat().st_mtime_ns == stamp
     courses.vault_init(str(tmp_path / 'fresh'))
-    assert context.get_study().course('explore').is_explore
+    assert context.get_study().course_ids() == []
+    assert not (context.get_study().study_dir / 'explore').exists()
 
 
 def test_course_sessions_pin_current_but_share_last(vault, services):
@@ -241,11 +233,14 @@ def test_prefixed_and_pdf_outline_ranges(course):
     assert not courses.outline_save(store.dumps_yaml(outline))['ok']
 
 
-def test_explore_course_get_and_list(vault, services):
-    explore = courses.ensure_explore(vault)
+def test_unmigrated_explore_reports_missing_outline_and_upgrade(vault, services):
+    explore = context.Course(vault, 'explore')
+    store.write_yaml(explore.course_yaml, {'v': 1, 'id': 'explore', 'kind': 'explore',
+                                           'title': '自由探索', 'materials': []})
+    store.write_json(explore.progress_json, {'v': 1, 'units': {}})
     result = courses.course_open(course='explore')
-    assert result['kind'] == 'explore' and not result['upgrade_needed']
-    assert result['invalid'] == []
+    assert result['kind'] == 'explore' and result['upgrade_needed']
+    assert [entry['file'] for entry in result['invalid']] == [explore.outline_yaml.as_posix()]
     assert result['others'] == [{'id': 'demo', 'title': '演示课程', 'kind': 'course', 'bookmark': None}]
     row = next(c for c in courses.course_list()['courses'] if c['id'] == explore.id)
     assert row['kind'] == 'explore' and row['units_total'] == 0

@@ -85,6 +85,23 @@ def _parse(text: str) -> tuple[Any, str, list[tuple[str, str]]]:
     return fields, preamble, sections
 
 
+def _dump_frontmatter(fields) -> str:
+    buffer = io.StringIO()
+    _yaml().dump(fields, buffer)
+    return buffer.getvalue()
+
+
+def _replace_frontmatter(text: str, fields) -> str:
+    """Replace the YAML payload and keep the delimiters and Markdown body verbatim."""
+    match = _FM.match(text)
+    if match is None:
+        raise ToolError("找不到笔记的 YAML 头部。")
+    front = _dump_frontmatter(fields)
+    if text[:match.start(1)].endswith("\r\n"):
+        front = front.replace("\n", "\r\n")
+    return text[:match.start(1)] + front + text[match.end(1):]
+
+
 def _folder(study: Study, key: str) -> Path:
     value = study.vault_config().get("folders", {}).get(key)
     if not isinstance(value, str) or not value:
@@ -191,9 +208,7 @@ def note_upsert(kind: str, id: str, title: str, fields: dict | None = None,
                 expected_sha: str | None = None, cites_mode: str = "merge") -> dict:
     study = context.get_study()
     with store.file_lock(study.study_dir / "note-index"):
-        branch = isinstance(fields, dict) and fields.get("source_fragment")
-        course = study.course("explore") if branch and "explore" in study.course_ids() else context.get_course()
-        return _upsert(study, course, kind, id, title, fields, sections, cites, expected_sha, cites_mode)
+        return _upsert(study, study.course(), kind, id, title, fields, sections, cites, expected_sha, cites_mode)
 
 
 def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sha, cites_mode):
@@ -310,9 +325,7 @@ def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sh
                 _insert(chunks, name, raw, order)
         if front.get("understanding") == "empty" and _filled(chunks):
             front["understanding"] = "submitted"
-        buffer = io.StringIO()
-        _yaml().dump(front, buffer)
-        result = "---\n" + buffer.getvalue() + "---\n" + preamble + "".join(raw for _, raw in chunks)
+        result = "---\n" + _dump_frontmatter(front) + "---\n" + preamble + "".join(raw for _, raw in chunks)
         store.atomic_write_text(path, result)
         _CACHE.pop(path, None)
     return {"path": path.relative_to(study.root).as_posix(), "sha": store.sha256_text(result),
@@ -415,7 +428,7 @@ def home_update(study: Study) -> dict:
     if not recent:
         lines.append("在书桌随手贴一段想法，或在学习对话中说「记一下」。")
     lines.extend(["", "## 当前主线", ""])
-    regular = [entry for entry in summaries if entry["kind"] != "explore"]
+    regular = [entry for entry in summaries if entry["kind"] == "course"]
     if not regular:
         lines.append("尚无课程")
     for entry in regular:
@@ -438,15 +451,22 @@ def home_update(study: Study) -> dict:
         ready = entry["next_ready"]
         lines.append(f"- 下一步：{ready['id']} {ready['title']}" if ready else "- 下一步：暂无就绪单元")
         lines.append("")
-    lines.extend(["## 自由探索", ""])
-    questions_open = sum(q.get("status") == "open" for q in store.read_jsonl(study.questions_jsonl))
-    lines.append(f"开放问题：{questions_open}")
-    for entry in summaries:
-        if entry["kind"] != "explore":
-            continue
-        course = Course(study, entry["id"])
-        lines.append(f"[打开自由探索]({viewer_url(course)})")
-        lines.extend(f"- [{topic['title']}]({viewer_url(course, topic['id'])})" for topic in entry["recent"])
+    tracks = [entry for entry in summaries if entry["kind"] == "track" and entry["status"] in {"active", "paused"}]
+    if tracks:
+        lines.extend(["## 支线", ""])
+        for entry in sorted(tracks, key=lambda entry: entry["status"]):
+            course = Course(study, entry["id"])
+            title = entry["title"]
+            moc = _folder(study, "course") / paths.sanitize_filename(title) / "MOC"
+            target = moc.relative_to(study.root).as_posix()
+            line = f"- [[{target}|{title}]] · {entry['units_done']}/{entry['units_total']} 站"
+            origin = entry["origin"]
+            if origin and origin["type"] == "fragment" and origin["title"] is not None:
+                line += f" · 起点 [[{origin['title']}]]"
+            if entry["status"] == "paused":
+                line += " · 已搁置"
+            unit_id = (entry["bookmark"] or {}).get("unit")
+            lines.append(f"{line} · [继续]({viewer_url(course, unit_id)})")
     lines.extend(["", "## 今日复习", ""])
     try:
         from . import srs

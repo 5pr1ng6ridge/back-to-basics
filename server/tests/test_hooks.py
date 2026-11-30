@@ -146,33 +146,32 @@ def test_lightweight_imports(course):
 
 @pytest.mark.parametrize('legacy', [False, True])
 def test_multi_course_context_and_previews(course, legacy):
-    from study_harness import context
+    from study_harness import context, tracks
     other = context.Course(course.study, 'calculus')
     store.write_yaml(other.course_yaml, {**course.meta(), 'id': 'calculus', 'title': '微积分'})
-    explore = context.Course(course.study, 'explore')
-    store.write_yaml(explore.course_yaml, {'v': 1, 'id': 'explore', 'title': '自由探索', 'kind': 'explore', 'materials': []})
-    store.write_yaml(explore.outline_yaml, {'v': 1, 'course': 'explore', 'units': [{'id': 't1', 'title': '维数问题'}]})
-    store.append_jsonl(course.study.questions_jsonl, {'status': 'open'})
-    store.append_jsonl(course.study.questions_jsonl, {'status': 'done'})
+    tracks.track_create('dimension', '维数', '理解维数', ['基', '维数'])
+    track = course.study.course('dimension')
+    store.write_json(track.progress_json, {'v': 1, 'units': {'s1': {'state': 'done'}, 's2': {'state': 'ready'}}})
     store.write_json(course.study.state_json, {'active' if legacy else 'last': 'calculus'})
     if legacy:
         old = course.dir / 'materials' / 'demo-book' / 'index.json'
         store.write_json(old, course.index('demo-book'))
         course.index_json('demo-book').unlink()
-    for target in (course, other, explore):
+    for target in (course, other, track):
         attempts.record(target, unit='u1', item='q', kind='text', answer=target.id,
                         verdict='pending', checker='none', via='viewer')
     result = invoke('session-start', course.study.root)
     assert result.stderr == b'' and result.returncode == 0
     text = json.loads(result.stdout)['hookSpecificOutput']['additionalContext']
     assert '上次使用课程：calculus' in text
-    for value in ('demo', 'calculus', 'explore', '话题：1', '开放问题：1', 'course_open(course=...)'):
+    for value in ('demo', 'calculus', '支线「维数」：1/2 站', 'course_open(course=...)'):
         assert value in text
+    assert '开放问题' not in text
     result = invoke('prompt-submit', course.study.root)
     text = json.loads(result.stdout)['hookSpecificOutput']['additionalContext']
     rows = [json.loads(line) for line in text.splitlines()[1:]]
-    assert {row['course'] for row in rows} == {'demo', 'calculus', 'explore'}
-    for target in (course, other, explore):
+    assert {row['course'] for row in rows} == {'demo', 'calculus', 'dimension'}
+    for target in (course, other, track):
         assert f'attempts_pending(course="{target.id}")' in text
         assert attempts.pending_count(target) == 1
 

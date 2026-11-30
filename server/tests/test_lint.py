@@ -188,8 +188,8 @@ def test_katex_single_batch_and_failure(course, monkeypatch, tmp_path):
     assert len(lint.lint_markdown(course, '$x$')['warnings']) == 1
 
 
-def test_library_cites_pdf_ranges_and_explore(outlined):
-    from study_harness import course as courses
+def test_library_cites_pdf_ranges_and_tracks(outlined):
+    from study_harness import pages, tracks
 
     meta = outlined.meta()
     meta['materials'] = []
@@ -207,10 +207,16 @@ def test_library_cites_pdf_ranges_and_explore(outlined):
     result = lint.lint_markdown(outlined, '[页](cite:demo-book/2-1) [补充](cite:demo-book/2-4)', unit='u1')
     assert result == {'errors': [], 'warnings': []}
     assert lint.lint_markdown(outlined, '[外](cite:demo-book/2-3)', unit='u1')['warnings']
-    explore = courses.ensure_explore(outlined.study)
-    store.write_yaml(explore.outline_yaml, {'v': 1, 'course': 'explore', 'units': [{'id': 't1', 'title': '探索'}]})
-    assert lint.lint_markdown(explore, '[任意页](cite:demo-book/2-3)', unit='t1') == {'errors': [], 'warnings': []}
-    assert lint.lint_markdown(explore, '[不存在](cite:missing/1)', unit='t1')['errors']
+    tracks.track_create('sidebar', '支线', '扩展阅读', ['举例'])
+    track = outlined.study.course('sidebar')
+    outline = track.outline()
+    outline['units'][0]['pages'] = {'sid': 'demo-book', 'pdf': [61, 62]}
+    store.write_yaml(track.outline_yaml, outline)
+    assert lint.lint_markdown(track, '[任意页](cite:demo-book/2-3)', unit='s1') == {'errors': [], 'warnings': []}
+    assert lint.lint_markdown(track, '[不存在](cite:missing/1)', unit='s1')['errors']
+    pages.source_attach('demo-book')
+    tracks.track_update(promote=True)
+    assert lint.lint_markdown(track, '[外](cite:demo-book/2-3)', unit='s1')['warnings']
 
 
 def test_real_katex(course):

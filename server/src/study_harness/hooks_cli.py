@@ -96,7 +96,7 @@ def _last(study, courses) -> str | None:
     for key in ("last", "active"):
         if state.get(key) in ids:
             return state[key]
-    regular = [course["id"] for course in courses if course["meta"].get("kind", "course") != "explore"]
+    regular = [course["id"] for course in courses if course["meta"].get("kind", "course") == "course"]
     return regular[0] if len(regular) == 1 else None
 
 
@@ -160,13 +160,16 @@ def _seed_notice(study) -> list[str]:
 
 def _status(study, courses: list[dict]) -> list[str]:
     """每门课的书签与待办；会话开始的提示和 Memoh 每轮的状态共用。"""
-    questions_open = sum(q.get("status") == "open" for q in store.read_jsonl(study.study_dir / "questions.jsonl"))
     parts = [] if courses else ["学习库尚无课程；可用 course_create 创建。"]
     for course in courses:
         meta, units = course["meta"], course["units"]
-        text = f"课程 {course['id']}（{_brief(meta.get('title'), 80)}）"
-        if meta.get("kind") == "explore":
-            text += f"：自由探索话题：{len(units)}；开放问题：{questions_open}"
+        title = _brief(meta.get("title"), 80)
+        if meta.get("kind") == "track":
+            states = course["progress"].get("units", {})
+            done = sum(states.get(unit["id"], {}).get("state") == "done" for unit in units)
+            text = f"支线「{title}」：{done}/{len(units)} 站"
+        else:
+            text = f"课程 {course['id']}（{title}）"
         text += f"；未读阅读器作答：{len(course['pending'])}。"
         bookmark = course["progress"].get("bookmark")
         if bookmark:
@@ -177,7 +180,7 @@ def _status(study, courses: list[dict]) -> list[str]:
         else:
             text += " 尚无学习书签。"
         parts.append(text)
-    parts.append(f"到期复习卡片：{_due(study)}；开放问题：{questions_open}；待归位碎片：{len(_seeds(study))}。")
+    parts.append(f"到期复习卡片：{_due(study)}；待归位碎片：{len(_seeds(study))}。")
     return parts
 
 
@@ -234,7 +237,7 @@ def handle(event: str, data: dict) -> dict | None:
 # “会话 → 学习库”，之后的回合才注入守则和学习状态。学习库列表来自 $STUDY_VAULTS。
 
 _MEMOH_NOTES = """你在 Memoh 自带 agent 里担任这个学习库的导师，下面是学习库的 AGENTS.md（导师守则），必须遵守。本环境的差异：
-- study MCP 的工具名带前缀 study_（如 study_course_open）。教学流程在 skills 里，用 use_skill 加载：teach、practice、notes、review、wrap、outline、explore、transcribe、course-init。
+- study MCP 的工具名带前缀 study_（如 study_course_open）。教学流程在 skills 里，用 use_skill 加载：teach、practice、notes、review、wrap、outline、track、transcribe、course-init。
 - study_page_image 返回的图像不会交给你：不要用 inline，拿到 path 后用 read 打开图片。
 - 学习库通过 git 自动同步，不要自己运行 git。
 - 本 Bot 的对话共用一个 study MCP 进程，course_open 对所有对话同时生效；同一时间只在一个对话里上课。"""

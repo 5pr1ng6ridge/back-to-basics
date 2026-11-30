@@ -40,15 +40,14 @@ def vault_init(root: str) -> dict:
         if not directory.exists():
             directory.mkdir(parents=True, exist_ok=True)
             created.append(directory.relative_to(target).as_posix() + "/")
-    ensure_explore(study)
     return {"root": paths.posix(target), "created": created, "skipped": skipped}
 
 
 def course_create(id: str, title: str, rigor: str = "undergrad", language: str = "zh") -> dict:
     """在当前学习库创建并激活课程；id 使用小写字母、数字、连字符；rigor 为 intuition/undergrad/rigorous。"""
     study = context.get_study()
-    if id in context.RESERVED_IDS:
-        raise ToolError(f"课程 id {id!r} 为系统保留；请换一个 id（自由探索课程由系统创建）。")
+    if isinstance(id, str) and id in context.RESERVED_IDS:
+        raise ToolError(f"课程 id {id!r} 为系统保留；请换一个 id。")
     meta = {"v": 1, "id": id, "title": title, "kind": "course", "language": language, "rigor": rigor,
             "materials": [], "created": paths.now().date().isoformat()}
     errors = schemas.validate_state("course", meta)
@@ -73,22 +72,41 @@ def course_open(root: str | None = None, course: str | None = None) -> dict:
     return course_get()
 
 
-def ensure_explore(study) -> Course:
-    """Create the built-in free-exploration course once; topics are added by explore.topic_create."""
-    course = Course(study, context.EXPLORE_ID)
-    with store.file_lock(course.course_yaml):
-        if not course.course_yaml.is_file():
-            store.write_yaml(course.course_yaml, {
-                "v": 1, "id": context.EXPLORE_ID, "title": "自由探索", "kind": "explore", "language": "zh",
-                "rigor": "undergrad", "materials": [], "created": paths.now().date().isoformat()})
-        if not course.progress_json.is_file():
-            store.write_json(course.progress_json, {"v": 1, "bookmark": None, "units": {}})
-    return course
+def unit_reference(study: context.Study, course_id: str, unit: str | None) -> dict:
+    """Keep the stored identifiers even if their target has since gone away."""
+    reference = {"course": course_id, "unit": unit, "course_title": None, "title": None}
+    try:
+        course = study.course(course_id)
+        reference["course_title"] = course.meta().get("title")
+        if unit is not None:
+            reference["title"] = find_unit(course, unit).get("title")
+    except ToolError:
+        pass
+    return reference
+
+
+def track_fields(study: context.Study, meta: dict, fragment_titles: dict | None = None) -> dict:
+    origin = meta.get("origin")
+    if not isinstance(origin, dict):
+        origin = {}
+    reference = None
+    fragment, cid, unit = origin.get("fragment"), origin.get("course"), origin.get("unit")
+    if isinstance(fragment, str):
+        if fragment_titles is None:
+            from .nodes import _fragments
+            fragment_titles = {node.id: node.title for node in _fragments(study)}
+        reference = {"type": "fragment", "id": fragment, "title": fragment_titles.get(fragment)}
+    elif isinstance(cid, str) and cid and isinstance(unit, str):
+        reference = {"type": "unit", **unit_reference(study, cid, unit)}
+    if reference is not None and "quote" in origin:
+        reference["quote"] = origin["quote"]
+    return {"goal": meta.get("goal"), "status": meta.get("status", "active"), "origin": reference}
 
 
 def course_summaries(study) -> list[dict]:
-    """One compact row per course (explore included) for course_list, the viewer home and 00-home.md."""
+    """One compact row per course or track for course_list and both home pages."""
     rows = []
+    fragment_titles = None
     for cid in study.course_ids():
         course = Course(study, cid)
         meta = store.read_yaml(course.course_yaml, {}) or {}
@@ -102,20 +120,25 @@ def course_summaries(study) -> list[dict]:
         except Exception:
             pending = 0
         ready = next((u for u in units if u["state"] == "ready"), None)
-        rows.append({
+        row = {
             "id": cid, "title": meta.get("title", cid), "kind": meta.get("kind", "course"),
             "units_total": len(units), "units_done": sum(u["state"] == "done" for u in units),
             "bookmark": course.progress().get("bookmark"),
             "next_ready": {"id": ready["id"], "title": ready["title"]} if ready else None,
             "pending": pending,
-            "recent": [{"id": u["id"], "title": u["title"]} for u in reversed(units[-5:])]
-            if meta.get("kind") == "explore" else [],
-        })
+        }
+        if row["kind"] == "track":
+            origin = meta.get("origin")
+            if fragment_titles is None and isinstance(origin, dict) and isinstance(origin.get("fragment"), str):
+                from .nodes import _fragments
+                fragment_titles = {node.id: node.title for node in _fragments(study)}
+            row.update(track_fields(study, meta, fragment_titles), created=meta.get("created"))
+        rows.append(row)
     return rows
 
 
 def course_list() -> dict:
-    """列出学习库的全部课程（含自由探索）、进度、书签和下一可学单元；current 是本对话课程。"""
+    """列出学习库的全部课程和支线、进度、书签和下一可学单元；current 是本对话课程。"""
     study = context.get_study()
     return {"last": study.last_id(), "current": study.active_id(), "courses": course_summaries(study)}
 
@@ -163,8 +186,6 @@ def course_get(course: str | None = None) -> dict:
         try:
             data = store.read_yaml(file) if kind == "yaml" else store.read_json(file)
             errors = schemas.validate_state(schema, data) if data is not None else ["文件缺失；请用相应工具创建。"]
-            if schema == "outline" and data is None and selected.is_explore:
-                errors = []  # The first topic creates the explore outline.
             loaded[schema] = data
         except (ValueError, TypeError, OSError) as exc:
             loaded[schema], errors = None, [str(exc)]
@@ -195,6 +216,8 @@ def course_get(course: str | None = None) -> dict:
         units = get_units(selected)
     except Exception:
         units = []  # Invalid state is already described in invalid above.
+    from .migrate import needs_tracks_upgrade
+
     result = {"root": paths.posix(selected.study.root),
               "course": {"id": meta.get("id", selected.id), "title": meta.get("title"),
                          "rigor": meta.get("rigor", "undergrad"), "language": meta.get("language", "zh"),
@@ -205,7 +228,9 @@ def course_get(course: str | None = None) -> dict:
                           "kind": other.kind, "bookmark": other.progress().get("bookmark")}
                          for cid in selected.study.course_ids() if cid != selected.id
                          for other in [Course(selected.study, cid)]],
-              "upgrade_needed": selected.study.layout() == 1}
+              "upgrade_needed": selected.study.layout() == 1 or needs_tracks_upgrade(selected.study)}
+    if result["kind"] == "track":
+        result.update(track_fields(selected.study, meta))
     if len(units) > 40:
         bookmark_unit = (progress.get("bookmark") or {}).get("unit")
         center = next((i for i, u in enumerate(units) if u["id"] == bookmark_unit), 0)
