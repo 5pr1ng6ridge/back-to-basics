@@ -139,8 +139,9 @@ describe('sidebar',()=>{
     fireEvent.change(code,{target:{value:'123456'}});fireEvent.click(screen.getByRole('button',{name:'配对'}));
     await screen.findByRole('textbox',{name:'给 Claude 的消息'});
     expect(posted('/api/pair')).toEqual({code:'111111',name:'书房 iPad'});
-    expect(screen.getByText('· iPad')).toBeTruthy();
-    expect(screen.queryByRole('button',{name:'设备'})).toBeNull();expect(screen.queryByRole('button',{name:'终端'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'更多'}));
+    expect(screen.getByText('Claude · iPad')).toBeTruthy();
+    expect(screen.queryByRole('menuitemcheckbox',{name:'设备'})).toBeNull();expect(screen.queryByRole('menuitemcheckbox',{name:'终端'})).toBeNull();
   });
   it('lets the computer show a pairing code and remove a device',async()=>{
     let devices=[{id:'d1',name:'iPad',last_seen:'2026-11-30T05:00:00-08:00',last_ip:'192.168.1.50'}],expires:number|null=null;
@@ -151,7 +152,9 @@ describe('sidebar',()=>{
     });
     render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
-    fireEvent.click(await screen.findByRole('button',{name:'设备'}));
+    fireEvent.click(await screen.findByRole('button',{name:'更多'}));
+    fireEvent.click(screen.getByRole('menuitemcheckbox',{name:'设备'}));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(await screen.findByText('http://192.168.1.46:4698/')).toBeTruthy();
     expect(screen.getByText('iPad')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'配对新设备'}));
@@ -185,5 +188,47 @@ describe('sidebar',()=>{
     expect(shell.style.getPropertyValue('--chat-width')).toBe(`${start+124}px`);
     fireEvent.keyDown(edge,{key:'End'});expect(edge.getAttribute('aria-valuenow')).toBe('760');
     fireEvent.click(edge);fireEvent.click(edge);expect(edge.getAttribute('aria-valuenow')).toBe(String(start));expect(localStorage.getItem('study-chat-width')).toBeNull();
+  });
+  it('has no title bar: every control sits in one row under the message box',async()=>{
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null,model:'fake'});
+    const {container}=render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    await screen.findByRole('textbox',{name:'给 Claude 的消息'});
+    expect(container.querySelector('aside.chat-panel h2')).toBeNull();
+    const bar=container.querySelector('.chat-bar') as HTMLElement;
+    for(const name of ['自动执行','新对话','更多','收起侧边栏'])expect(bar.contains(screen.getByRole(name==='自动执行'?'switch':'button',{name})) ).toBe(true);
+    expect(bar.contains(screen.getByRole('button',{name:/^附带当前页面/}))).toBe(true);
+    // The menu shows the model, opens 终端 above the box, and Escape closes only the menu.
+    fireEvent.click(screen.getByRole('button',{name:'更多'}));
+    expect(screen.getByRole('menu').textContent).toContain('fake');
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(screen.queryByRole('menu')).toBeNull();expect(container.querySelector('aside.chat-panel')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'更多'}));
+    fireEvent.click(screen.getByRole('menuitemcheckbox',{name:'终端'}));
+    expect(container.querySelector('.chat-sheet .chat-terminal')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'收起'}));
+    expect(container.querySelector('.chat-sheet')).toBeNull();
+  });
+  it('docks on the left when asked, remembers it, and widens from its right edge',async()=>{
+    vi.stubGlobal('matchMedia',(query:string)=>({matches:query.includes('min-width'),addEventListener(){},removeEventListener(){}}));
+    vi.stubGlobal('innerWidth',1600);
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    const first=render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    fireEvent.click(await screen.findByRole('button',{name:'更多'}));
+    fireEvent.click(screen.getByRole('menuitem',{name:'停靠到左边'}));
+    expect(localStorage.getItem('study-chat-side')).toBe('left');
+    expect((first.container.querySelector('.desk-shell') as HTMLElement).className).toContain('chat-left');
+    first.unmount();
+    const {container}=render(<DeskShell><p>页面</p></DeskShell>);
+    const shell=container.querySelector('.desk-shell') as HTMLElement;
+    expect(shell.className).toContain('chat-left');expect(container.querySelector('aside.chat-panel')?.className).toContain('left');
+    const edge=await screen.findByRole('separator',{name:'调整侧边栏宽度'}),start=Number(edge.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(edge,{key:'ArrowRight'});expect(edge.getAttribute('aria-valuenow')).toBe(String(start+24));
+    fireEvent.pointerDown(edge,{clientX:500});fireEvent.pointerMove(edge,{clientX:600});fireEvent.pointerUp(edge);
+    expect(edge.getAttribute('aria-valuenow')).toBe(String(start+124));
+    fireEvent.click(screen.getByRole('button',{name:'更多'}));
+    fireEvent.click(screen.getByRole('menuitem',{name:'停靠到右边'}));
+    expect(localStorage.getItem('study-chat-side')).toBeNull();expect(shell.className).not.toContain('chat-left');
   });
 });

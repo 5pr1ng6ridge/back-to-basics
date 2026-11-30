@@ -4,7 +4,9 @@ import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, ty
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
 import { LessonContext, Markdown } from './Markdown';
 
-const OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width';
+const OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width',SIDE_KEY='study-chat-side';
+// Which edge of the window the sidebar sits on; the source pane always stays on the right.
+export type Side='left'|'right';
 function stored(key:string):string {try {return localStorage.getItem(key)??'';} catch {return '';}}
 function store(key:string,value:string) {try {if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);} catch {/* Storage is optional. */}}
 
@@ -32,6 +34,8 @@ export const ChatWidth=createContext(0);
 export function DeskShell({children}:{children:ReactNode}) {
   const [open,setOpen]=useState(()=>stored(OPEN_KEY)==='1'),wide=useWide();
   const [saved,setSaved]=useState(readChatWidth),[viewport,setViewport]=useState(()=>window.innerWidth);
+  const [side,setSide]=useState<Side>(()=>stored(SIDE_KEY)==='left'?'left':'right');
+  const changeSide=useCallback((next:Side)=>{setSide(next);store(SIDE_KEY,next==='left'?'left':'');},[]);
   const toggle=useCallback((next:boolean)=>{setOpen(next);store(OPEN_KEY,next?'1':'');},[]);
   useEffect(()=>{const change=()=>setViewport(window.innerWidth);window.addEventListener('resize',change);return ()=>window.removeEventListener('resize',change);},[]);
   // A button elsewhere on the desk asked Claude something: open the sidebar; the panel picks the text up.
@@ -41,23 +45,25 @@ export function DeskShell({children}:{children:ReactNode}) {
     const value=next===null?null:clampChatWidth(next);
     setSaved(value);store(WIDTH_KEY,value===null?'':String(value));
   },[]);
-  return <ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
-    {open?<ChatPanel docked={wide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
-      :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/>问 Claude</button>}
+  return <ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}${side==='left'?' chat-left':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
+    {open?<ChatPanel docked={wide} side={side} onSide={changeSide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
+      :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/><span className="launcher-label">问 Claude</span></button>}
   </div></ChatWidth>;
 }
 
-// Drag the sidebar's left edge to resize it; arrow keys work too, double-click goes back to the default width.
-function ChatDivider({width,onWidth}:{width:number;onWidth:(width:number|null)=>void}) {
+// Drag the sidebar's inner edge to resize it; arrow keys work too, double-click goes back to the default width.
+function ChatDivider({width,onWidth,side}:{width:number;onWidth:(width:number|null)=>void;side:Side}) {
+  // Moving the edge towards the page widens the sidebar: leftwards when it sits on the right, rightwards when on the left.
+  const toward=side==='left'?1:-1;
   const drag=useRef<{x:number;width:number}|null>(null),lastClick=useRef(0);
   const end=()=>{drag.current=null;document.body.classList.remove('resizing');};
   // Firefox reports neither dblclick nor a click count once the pointer was captured, so two quick clicks are counted here.
   const click=()=>{const now=Date.now();if(now-lastClick.current<400){lastClick.current=0;onWidth(null);}else lastClick.current=now;};
   return <div className="chat-divider" role="separator" aria-label="调整侧边栏宽度" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={clampChatWidth(760)} aria-valuenow={width} tabIndex={0}
-    onKeyDown={event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();onWidth(event.key==='Home'?320:event.key==='End'?760:width+(event.key==='ArrowLeft'?24:-24));}}}
+    onKeyDown={event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();onWidth(event.key==='Home'?320:event.key==='End'?760:width+toward*(event.key==='ArrowRight'?24:-24));}}}
     onClick={click}
     onPointerDown={event=>{drag.current={x:event.clientX,width};event.currentTarget.setPointerCapture?.(event.pointerId);document.body.classList.add('resizing');}}
-    onPointerMove={event=>{if(drag.current)onWidth(drag.current.width+drag.current.x-event.clientX);}}
+    onPointerMove={event=>{if(drag.current)onWidth(drag.current.width+toward*(event.clientX-drag.current.x));}}
     onPointerUp={end} onPointerCancel={end}/>;
 }
 
@@ -207,12 +213,31 @@ function TerminalNote({sessionId,root,busy}:{sessionId:string|null;root:string;b
   </div>;
 }
 
-export function ChatPanel({docked,onClose,width=0,onWidth}:{docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void}) {
+// Opens upwards from the bottom bar; closes on a pick, a tap elsewhere or Escape.
+function useDismiss(open:boolean,ref:React.RefObject<HTMLElement|null>,close:()=>void) {
+  useEffect(()=>{
+    if(!open)return;
+    const away=(event:PointerEvent)=>{if(!ref.current?.contains(event.target as Node))close();};
+    // Capture so Escape closes the menu without also closing the slide-over panel.
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.stopPropagation();close();}};
+    document.addEventListener('pointerdown',away);document.addEventListener('keydown',key,true);
+    return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',key,true);};
+  },[open,ref,close]);
+}
+
+export function ChatPanel({docked,onClose,width=0,onWidth,side='right',onSide}:{docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void;side?:Side;onSide?:(side:Side)=>void}) {
   const chat=useChat(true);
   const [draft,setDraft]=useState(()=>stored(DRAFT_KEY)),[sending,setSending]=useState(false),[error,setError]=useState('');
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
-  const [terminal,setTerminal]=useState(false),[devices,setDevices]=useState(false),[confirmNew,setConfirmNew]=useState(false);
-  const panel=useRef<HTMLElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),stick=useRef(true);
+  const [terminal,setTerminal]=useState(false),[devices,setDevices]=useState(false),[confirmNew,setConfirmNew]=useState(false),[menu,setMenu]=useState(false);
+  const panel=useRef<HTMLElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),more=useRef<HTMLDivElement>(null),stick=useRef(true);
+  const closeMenu=useCallback(()=>setMenu(false),[]);
+  useDismiss(menu,more,closeMenu);
+  // The box grows with the text (up to 40% of the screen) instead of reserving three empty lines.
+  useLayoutEffect(()=>{
+    const box=input.current;if(!box)return;
+    box.style.height='auto';if(box.scrollHeight>0)box.style.height=`${Math.min(box.scrollHeight+2,window.innerHeight*.4)}px`;
+  },[draft,chat.status]);
   const changeDraft=(value:string)=>{setDraft(value);store(DRAFT_KEY,value);};
   useVisibleViewport(panel);
   // On touch screens focusing the box would pop the keyboard over the page the moment the panel opens.
@@ -290,39 +315,44 @@ export function ChatPanel({docked,onClose,width=0,onWidth}:{docked:boolean;onClo
         :<p key={row.id} className={`chat-notice${row.tone==='error'?' error':''}`} role={row.tone==='error'?'alert':undefined}>{row.text}</p>)}
       {chat.busy&&<p className="chat-phase" role="status"><span className="dots" aria-hidden="true"/>{phases[chat.phase]||'正在处理'}</p>}</>;
 
+  const ready=chat.status==='ready',local=chat.access==='local'&&ready;
+  const sheet=terminal&&local?<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>:devices&&local?<DevicesPanel/>:null;
+  function pick(next:'terminal'|'devices') {setTerminal(old=>next==='terminal'?!old:false);setDevices(old=>next==='devices'?!old:false);setMenu(false);}
   return <>{!docked&&<div className="chat-backdrop" onClick={onClose} aria-hidden="true"/>}
-    <aside ref={panel} className={`chat-panel ${docked?'docked':'overlay'}`} role={docked?'complementary':'dialog'} aria-modal={docked?undefined:true} aria-labelledby="chat-title">
-      {docked&&onWidth&&<ChatDivider width={width} onWidth={onWidth}/>}
-      <header className="chat-head">
-        <div className="chat-title"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/><h2 id="chat-title">Claude</h2>{chat.model&&<small title="当前模型">{chat.model}</small>}{chat.access==='lan'&&chat.device&&<small title="这台设备已配对">· {chat.device.name}</small>}</div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
-      </header>
-      {chat.status==='ready'&&<div className="chat-toolbar">
-        <ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>
-        <div className="chat-tools-bar">
-          <button type="button" onClick={startNew} disabled={busy}>{confirmNew?'确认新建？':'新对话'}</button>
-          {chat.access==='local'&&<button type="button" aria-pressed={terminal} onClick={()=>{setTerminal(old=>!old);setDevices(false);}}>终端</button>}
-          {chat.access==='local'&&<button type="button" aria-pressed={devices} onClick={()=>{setDevices(old=>!old);setTerminal(false);}}>设备</button>}
-        </div>
-      </div>}
-      {terminal&&chat.access==='local'&&<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>}
-      {devices&&chat.access==='local'&&<DevicesPanel/>}
+    <aside ref={panel} className={`chat-panel ${docked?'docked':'overlay'} ${side}`} role={docked?'complementary':'dialog'} aria-modal={docked?undefined:true} aria-label="Claude">
+      {docked&&onWidth&&<ChatDivider width={width} onWidth={onWidth} side={side}/>}
       <div className="chat-log" ref={log} role="log" aria-busy={chat.busy} onScroll={event=>{const el=event.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
         <LessonContext value={{unit:'',openCite,citeHref:citeHandler()?undefined:citePageHref}}>{body}</LessonContext>
       </div>
-      {chat.status!=='local-only'&&chat.status!=='pair'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
-        <div className="chat-context">
-          <button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} title={attach?'点一下就不附带当前页面':'点一下附带当前页面'}>{attach?`附带：${label}`:'不附带当前页面'}</button>
-          {selection&&<span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span>}
+      {sheet&&<div className="chat-sheet">{sheet}<button type="button" className="icon-button sheet-close" onClick={()=>{setTerminal(false);setDevices(false);}} aria-label="收起">×</button></div>}
+      <div className="chat-foot">
+        {chat.status!=='local-only'&&chat.status!=='pair'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
+          {selection&&<div className="chat-context"><span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span></div>}
+          <div className="chat-input">
+            <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder="问点什么，或者说「记一下：…」" enterKeyHint="send"
+              onChange={event=>changeDraft(event.target.value)}
+              onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
+            {chat.busy?<button type="button" className="send stop" onClick={()=>void act(chatApi.stop)} aria-label="停止" title="停止"><span aria-hidden="true"/></button>
+              :<button type="submit" className="send" disabled={!usable||sending||!draft.trim()} aria-label="发送" title="发送（Enter）"><span aria-hidden="true">↑</span></button>}
+          </div>
+          {error&&<p className="error" role="alert">{error}</p>}
+        </form>}
+        <div className="chat-bar">
+          {ready&&<ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>}
+          {ready&&<button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} aria-label={attach?`附带当前页面：${label}`:'不附带当前页面'} title={attach?'附带当前页面，点一下取消':'不附带当前页面，点一下附带'}>{attach?label:'不附带页面'}</button>}
+          <span className="chat-bar-gap"/>
+          {ready&&<button type="button" className="bar-button" onClick={startNew} disabled={busy}>{confirmNew?'确认新建？':'新对话'}</button>}
+          <div className="chat-more" ref={more}>
+            <button type="button" className="icon-button" aria-label="更多" aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(old=>!old)}>⋯{ready&&!chat.connected&&<i className="offline-dot" aria-hidden="true"/>}</button>
+            {menu&&<div className="chat-menu" role="menu" aria-label="更多">
+              <p className="chat-menu-info"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/>{chat.model??'Claude'}{chat.access==='lan'&&chat.device&&` · ${chat.device.name}`}<span className="sr-only">{chat.connected?'，已连接':'，正在连接'}</span></p>
+              {local&&<button type="button" role="menuitemcheckbox" aria-checked={terminal} onClick={()=>pick('terminal')}>终端</button>}
+              {local&&<button type="button" role="menuitemcheckbox" aria-checked={devices} onClick={()=>pick('devices')}>设备</button>}
+              {onSide&&<button type="button" role="menuitem" onClick={()=>{onSide(side==='left'?'right':'left');setMenu(false);}}>{side==='left'?'停靠到右边':'停靠到左边'}</button>}
+            </div>}
+          </div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
         </div>
-        <textarea ref={input} aria-label="给 Claude 的消息" rows={3} value={draft} disabled={!usable} placeholder="问点什么，或者说「记一下：…」" enterKeyHint="send"
-          onChange={event=>changeDraft(event.target.value)}
-          onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
-        {error&&<p className="error" role="alert">{error}</p>}
-        <div className="chat-actions">
-          {chat.busy?<button type="button" onClick={()=>void act(chatApi.stop)}>停止</button>
-            :<button type="submit" className="primary" disabled={!usable||sending||!draft.trim()}>{sending?'正在发…':'发送'}</button>}
-        </div>
-      </form>}
+      </div>
     </aside></>;
 }
