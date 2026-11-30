@@ -348,6 +348,7 @@ export function ChatPanel({docked,onClose,width=0,onWidth,side='right',onSide}:{
               <p className="chat-menu-info"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/>{chat.model??'Claude'}{chat.access==='lan'&&chat.device&&` · ${chat.device.name}`}<span className="sr-only">{chat.connected?'，已连接':'，正在连接'}</span></p>
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={terminal} onClick={()=>pick('terminal')}>终端</button>}
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={devices} onClick={()=>pick('devices')}>设备</button>}
+              {ready&&context.page==='lesson'&&<button type="button" role="menuitem" onClick={()=>{changeDraft('从这里开一条支线：');setAttach(true);setMenu(false);input.current?.focus();}}>从这里开支线</button>}
               {onSide&&<button type="button" role="menuitem" onClick={()=>{onSide(side==='left'?'right':'left');setMenu(false);}}>{side==='left'?'停靠到右边':'停靠到左边'}</button>}
             </div>}
           </div>

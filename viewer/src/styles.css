@@ -222,3 +222,18 @@ body.resizing{cursor:col-resize;user-select:none}
 @media(max-width:480px){.chat-panel.overlay{border-radius:0;border:0}}
 @media(max-width:680px){.chat-launcher{width:46px;height:46px;padding:0;justify-content:center;right:14px;bottom:14px}.chat-left .chat-launcher{left:14px}.chat-launcher .launcher-label{display:none}.chat-launcher .chat-glyph{width:16px;height:13px;border-radius:7px 7px 7px 2px}}
 .chat-log,.chat-sheet,.chat-input textarea{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+
+/* 支线: cards on the home page, a numbered path on the track page, branches on a fragment. */
+.track-card .track-goal{margin:-4px 0 0;font-size:.9rem;line-height:1.6;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.track-card .home-links{justify-content:space-between}.track-card .home-links>a:last-child{margin-left:auto}
+.track-origin{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}a.track-origin:hover{color:var(--accent)}
+.track-paused,.track-done{opacity:.72}.track-paused:hover,.track-done:hover{opacity:1}
+.track-outline .track-kicker{display:flex;align-items:center;gap:8px;margin:0 0 4px}.track-outline h1{margin-bottom:10px}
+.track-outline .track-goal{font-size:1rem;line-height:1.7;margin:0 0 6px;color:var(--ink)}
+.track-outline .track-origin{font-size:.9rem;margin:0 0 18px;white-space:normal}
+.track-quote{margin:0 0 24px;padding:2px 0 2px 14px;border-left:3px solid var(--line);color:var(--muted);font-size:.92rem}
+.stations{margin-top:22px!important}.outline .planned{color:var(--muted)}
+.track-actions{margin:14px 0 0}
+.node-branches ul{margin-bottom:6px!important}.node-branches li{display:flex;justify-content:space-between;gap:10px}.branch-progress{flex:none;color:var(--muted);font-size:.8rem}
+.node-branches>button{padding-left:0}.node-from{color:var(--muted);text-decoration:none}.node-from:hover{color:var(--accent)}
+.station-no{display:inline-block;min-width:1.8em;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}

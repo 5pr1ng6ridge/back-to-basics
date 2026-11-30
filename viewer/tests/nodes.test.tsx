@@ -9,7 +9,7 @@ import { nodeFromHash } from '../src/lib/nodes';
 import type { Courses, Fragments, NodeDetail } from '../src/lib/types';
 
 const json=(value:unknown,status=200)=>Promise.resolve(new Response(JSON.stringify(value),{status}));
-const courses:Courses={last:null,due:0,questions_open:0,courses:[]};
+const courses:Courses={last:null,due:0,courses:[]};
 const fragments:Fragments={pending:1,fragments:[
   {id:'f-20261125-2',title:'先穿袜子再穿鞋',status:'seed',domain:null,captured:'2026-11-25T12:01:00+08:00',preview:'袜子和鞋：先穿的后脱'},
   {id:'f-20261125-1',title:'撤销操作',status:'sprout',domain:'理学/数学',captured:'2026-11-25T12:00:00+08:00',preview:'撤销要倒着来'},

@@ -5,7 +5,7 @@ description: 结束本次学习：写学习日志、更新书签、课程地图�
 
 # 收尾
 
-1. 回顾本次会话：学了哪些单元 / 步骤，做了哪些题（对错），暴露了哪些误区，学习者提出过哪些好问题。本次涉及多门课程（或自由探索）时，每门各写一条日志：先 `course_open(course=…)` 切过去再记。还没展开的问题确认已在问题箱（`question_list`），没有就 `question_add`。
+1. 回顾本次会话：学了哪些单元 / 步骤，做了哪些题（对错），暴露了哪些误区，学习者提出过哪些好问题。本次涉及多门课程或支线时，每门各写一条日志：先 `course_open(course=…)` 切过去再记。还没展开的问题确认已存成碎片（`nodes(status="seed")`），没有就 `capture(text, course, unit)`。
 2. `log_append(markdown, unit)`，日志正文用这个结构，简洁具体：
 
    ```markdown

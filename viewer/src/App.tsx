@@ -16,13 +16,14 @@ function unitFromHash(hash:string):string|null {try {return /^#\/lesson\/([^/]+)
 function navigate(unit:string){window.location.hash=`/lesson/${encodeURIComponent(unit)}`;}
 const lessonHref=(id:string)=>`#/lesson/${encodeURIComponent(id)}`;
 // The end of every lesson points somewhere: the next readable unit, or back to the outline after the last one.
-export function UnitPager({units,unit}:{units:Unit[];unit:string}) {
+export function UnitPager({units,unit,track=false}:{units:Unit[];unit:string;track?:boolean}) {
+  const step=track?'站':'节';
   const readable=units.filter(u=>u.has_lesson),index=readable.findIndex(u=>u.id===unit);
   if(index<0)return null;
   const prev=readable[index-1],next=readable[index+1];
   return <nav className="unit-pager" aria-label="上一节与下一节">
-    {prev?<a href={lessonHref(prev.id)} rel="prev"><span>上一节</span>{prev.title}</a>:<span/>}
-    {next?<a href={lessonHref(next.id)} rel="next" className="next"><span>下一节</span>{next.title}</a>:<a href="#/outline" className="next"><span>这门课读完了</span>回到目录</a>}
+    {prev?<a href={lessonHref(prev.id)} rel="prev"><span>上一{step}</span>{prev.title}</a>:<span/>}
+    {next?<a href={lessonHref(next.id)} rel="next" className="next"><span>下一{step}</span>{next.title}</a>:<a href="#/outline" className="next"><span>{track?'这是目前最后一站':'这门课读完了'}</span>回到目录</a>}
   </nav>;
 }
 export default function App() {
@@ -98,12 +99,12 @@ export function CourseApp() {
   const picker=<label className="unit-picker"><span className="sr-only">单元</span><select value={unit??''} onChange={e=>{if(e.target.value)navigate(e.target.value);}}><option value="" disabled>选择单元</option>{data?.units.map(u=><option key={u.id} value={u.id} disabled={!u.has_lesson}>{u.title}</option>)}</select></label>;
   const course=<span className="crumb-course"><a href="#/outline">{data?.course.title??'课程'}</a><span className={`connection ${connected?'online':''}`} role="status" aria-label={connected?'实时连接已建立':'连接中，将自动重连'}/></span>;
   return <div className={paneOpen?'course-app source-open':'course-app'} style={{'--pane-width':`${paneWidth}px`} as React.CSSProperties}>
-    <DeskHeader ref={header} trail={[course,unit?picker:<span aria-current="page">目录</span>]} actions={<>
+    <DeskHeader ref={header} trail={[course,unit?picker:<span aria-current="page">{data?.course.kind==='track'?'支线':'目录'}</span>]} actions={<>
       <button className={`follow-toggle ${follow?'enabled':''}`} aria-pressed={follow} onClick={toggleFollow} title="跟着学习对话翻到老师讲到的地方"><span aria-hidden="true"/>跟随</button>
       <button aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}>原书</button>
       <a href="/#/graph">图谱</a>
     </>}/>
-    <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><UnitPager units={data.units} unit={unit}/></>:<OutlineView units={data.units}/>}</LessonContext>}</main></div>
+    <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><UnitPager units={data.units} unit={unit} track={data.course.kind==='track'}/></>:<OutlineView units={data.units} course={data.course}/>}</LessonContext>}</main></div>
     {paneOpen&&<PagePanel citation={citation} materials={materials} width={paneWidth} onWidth={width=>setPaneWidth(clampPaneWidth(width,room()))} headerHeight={headerHeight} onClose={closePanel}/>}
   </div>;
 }

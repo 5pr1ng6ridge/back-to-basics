@@ -1,6 +1,10 @@
 export interface Bookmark { unit: string; anchor?: string; at?: string; note?:string; step?:string }
 export interface Unit { id: string; title: string; chapter: string; state: 'done'|'active'|'ready'|'locked'; has_lesson: boolean; pages?: {sid:string; printed:[string|number,string|number]} }
-export interface CourseData { course: { id:string; title:string; materials:{id:string; title:string; short?:string; page_count:number}[] }; units:Unit[]; bookmark:Bookmark|null }
+// Where a 支线 (track) started: a fragment, or a unit of a course or of another track. Titles are null when the target is gone.
+export type OriginRef={type:'fragment';id:string;title:string|null;quote?:string}|{type:'unit';course:string;unit:string;title:string|null;course_title:string|null;quote?:string};
+export type TrackStatus='active'|'paused'|'done';
+export interface TrackInfo {goal?:string;status?:TrackStatus;origin?:OriginRef|null}
+export interface CourseData { course: { id:string; title:string; kind?:'course'|'track'; materials:{id:string; title:string; short?:string; page_count:number}[] }&TrackInfo; units:Unit[]; bookmark:Bookmark|null }
 export interface Lesson { notes?:{id:string;title:string}[]; unit:string; title:string; md:string; mtime:number|string }
 export interface Verdict { verdict:'correct'|'incorrect'|'partial'|'pending'; detail:string|null }
 interface Base { v:1; id:string }
@@ -16,11 +20,11 @@ export interface AttemptEntry extends Verdict { answer:unknown; at:string; count
 export interface Attempts {items:Record<string,AttemptEntry>}
 export interface Material {id:string;title:string;short?:string;page_count?:number}
 export interface MaterialPages {sid:string;title:string;short?:string;page_count:number;printed:(string|number|null)[];sizes:[number,number][]}
-export interface CourseSummary {id:string;title:string;kind:'course'|'explore';units_total:number;units_done:number;bookmark:Bookmark|null;next_ready:{id:string;title:string}|null;pending:number;recent:{id:string;title:string}[]}
-export interface Courses {last:string|null;due:number;questions_open:number;courses:CourseSummary[]}
+export interface CourseSummary extends TrackInfo {id:string;title:string;kind:'course'|'track';units_total:number;units_done:number;bookmark:Bookmark|null;next_ready:{id:string;title:string}|null;pending:number;created?:string}
+export interface Courses {last:string|null;due:number;courses:CourseSummary[]}
 export type NodeStatus='seed'|'placed'|'sprout';
 export interface FragmentRow {id:string;title:string;status:NodeStatus;domain:string|null;captured:string|null;preview:string}
 export interface Fragments {fragments:FragmentRow[];pending:number}
 export interface NodeLink {id?:string;title:string;kind?:string;why?:string;missing?:boolean}
-export interface NodeDetail {vault?:string;lessons?:{course:string;unit:string;title:string}[];id:string;kind:string;title:string;aliases:string[];path:string;status:NodeStatus|null;domain:string|null;captured:string|null;fragment:{raw:string;draft:string;question:string}|null;md:string;links_out:NodeLink[];links_in:NodeLink[]}
+export interface NodeDetail {vault?:string;lessons?:{course:string;unit:string;title:string}[];id:string;kind:string;title:string;aliases:string[];path:string;status:NodeStatus|null;domain:string|null;captured:string|null;fragment:{raw:string;draft:string;question:string}|null;md:string;links_out:NodeLink[];links_in:NodeLink[];from?:{course:string;unit?:string|null;course_title:string|null;title:string|null}|null;branches?:{id:string;title:string;status:TrackStatus;units_done:number;units_total:number}[]}
 export interface CaptureResult {id:string;status:NodeStatus;hints:{id:string;title:string}[]}

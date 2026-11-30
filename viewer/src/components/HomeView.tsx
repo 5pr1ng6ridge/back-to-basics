@@ -4,14 +4,15 @@ import { nodeHref } from '../lib/markdown';
 import { statusLabel, useFocusRefresh } from '../lib/nodes';
 import type { CaptureResult, Courses, CourseSummary, Fragments } from '../lib/types';
 import { askClaude } from '../lib/ask';
+import { originHref, originLabel, sortTracks, trackStatusLabel } from '../lib/tracks';
 import { DeskHeader } from './DeskHeader';
 export function courseHref(id:string,unit?:string) {return `/c/${encodeURIComponent(id)}/${unit?`#/lesson/${encodeURIComponent(unit)}`:'#/outline'}`;}
 export function legacyDestination(data:Courses,hash:string):string|null {
   return data.last&&(/^#\/lesson\/[^/]+$/.test(hash)||hash==='#/outline')?`/c/${encodeURIComponent(data.last)}/${hash}`:null;
 }
-function Progress({done,total}:{done:number;total:number}) {
+function Progress({done,total,unit='个单元'}:{done:number;total:number;unit?:string}) {
   const share=total?Math.round(done/total*100):0;
-  return <div className="progress" role="img" aria-label={`已完成 ${done} / ${total} 个单元`}><span style={{'--share':`${share}%`} as React.CSSProperties}/><b>{done}/{total}</b></div>;
+  return <div className="progress" role="img" aria-label={`已完成 ${done} / ${total} ${unit}`}><span style={{'--share':`${share}%`} as React.CSSProperties}/><b>{done}/{total}</b></div>;
 }
 const whereNext=(course:CourseSummary)=>course.bookmark?course.bookmark.anchor??course.bookmark.unit:course.next_ready?.title;
 // The first thing on the desk: the course you were in, one click back to where you stopped.
@@ -19,8 +20,19 @@ function ContinueCard({course}:{course:CourseSummary}) {
   const unit=course.bookmark?.unit??course.next_ready?.id,where=whereNext(course);
   return <a className="continue-card" href={courseHref(course.id,unit)}>
     <span className="eyebrow">继续学习</span><strong>{course.title}</strong>{where&&<span className="continue-where">{where}</span>}
-    <Progress done={course.units_done} total={course.units_total}/><span className="continue-go" aria-hidden="true">→</span>
+    <Progress done={course.units_done} total={course.units_total} unit={course.kind==='track'?'站':'个单元'}/><span className="continue-go" aria-hidden="true">→</span>
   </a>;
+}
+// A 支线 card: what it is for, where it came from, how far along it is.
+function TrackCard({track}:{track:CourseSummary}) {
+  const unit=track.bookmark?.unit??track.next_ready?.id,status=track.status??'active';
+  return <section className={`home-course track-card track-${status}`}>
+    <h3><a href={courseHref(track.id,unit)}>{track.title}</a></h3>
+    {track.goal&&<p className="track-goal">{track.goal}</p>}
+    <Progress done={track.units_done} total={track.units_total} unit="站"/>
+    <div className="home-links">{track.origin&&<a className="track-origin" href={originHref(track.origin)}>从{originLabel(track.origin)}</a>}
+      {status!=='active'&&<span className="status-chip">{trackStatusLabel[status]}</span>}<a href={courseHref(track.id)}>目录</a></div>
+  </section>;
 }
 function CourseRow({course}:{course:CourseSummary}) {
   const unit=course.bookmark?.unit??course.next_ready?.id;
@@ -75,8 +87,9 @@ export function HomeView({replace=replaceLocation}:{replace?:(url:string)=>void}
     void getJson<Courses>('/api/courses',controller.signal).then(value=>{if(controller.signal.aborted)return;const target=legacyDestination(value,window.location.hash);if(target)replace(target);setData(value);}).catch(e=>{if(!controller.signal.aborted)setError((e as Error).message);});
     return ()=>controller.abort();
   },[replace]);
-  const courses=data?.courses.filter(c=>c.kind!=='explore')??[],explore=data?.courses.filter(c=>c.kind==='explore')??[];
-  const current=courses.find(c=>c.id===data?.last)??courses.find(c=>c.bookmark)??courses[0];
+  const courses=data?.courses.filter(c=>c.kind!=='track')??[],tracks=sortTracks(data?.courses.filter(c=>c.kind==='track')??[]);
+  // Continue wherever the last session was, a course or a track.
+  const current=data?.courses.find(c=>c.id===data.last)??courses.find(c=>c.bookmark)??courses[0];
   return <><DeskHeader home actions={<a href="#/graph">图谱</a>}/><main className="home">
     {error?<p role="alert" className="load-warning">课程加载失败：{error} <button onClick={()=>window.location.reload()}>重新加载</button></p>
       :!data?<p className="empty-state">正在整理课程…</p>
@@ -85,8 +98,8 @@ export function HomeView({replace=replaceLocation}:{replace?:(url:string)=>void}
     <CaptureBox onSaved={fragments.load}/>
     {data&&<section className="home-section"><div className="section-head"><h2>课程</h2>{data.due>0&&<button type="button" className="quiet" onClick={()=>askClaude('开始今天的复习。')}>复习 {data.due} 项</button>}</div>
       <div className="home-courses">{courses.map(c=><CourseRow key={c.id} course={c}/>)}</div></section>}
-    <div className="home-columns"><RecentFragments data={fragments.data} error={fragments.error}/>
-      {data&&<section className="home-explore"><div className="section-head"><h2>自由探索</h2><button type="button" className="quiet" onClick={()=>askClaude('我想探索一个问题：')}>提一个问题</button></div>
-        {explore.map(c=><Fragment key={c.id}>{c.recent.length>0&&<ul>{c.recent.map(topic=><li key={topic.id}><a href={courseHref(c.id,topic.id)}>{topic.title}</a></li>)}</ul>}<a className="more" href={courseHref(c.id)}>全部探索 →</a></Fragment>)}</section>}</div>
+    {data&&<section className="home-section"><div className="section-head"><h2>支线</h2><button type="button" className="quiet" onClick={()=>askClaude('我想开一条支线：')}>开一条支线</button></div>
+      {tracks.length?<div className="home-courses">{tracks.map(t=><TrackCard key={t.id} track={t}/>)}</div>:<p className="empty-state">还没有支线</p>}</section>}
+    <RecentFragments data={fragments.data} error={fragments.error}/>
   </main></>;
 }

@@ -231,4 +231,22 @@ describe('sidebar',()=>{
     fireEvent.click(screen.getByRole('menuitem',{name:'停靠到右边'}));
     expect(localStorage.getItem('study-chat-side')).toBeNull();expect(shell.className).not.toContain('chat-left');
   });
+  it('starts a track from the lesson the learner is reading',async()=>{
+    window.history.replaceState(null,'','/c/strang-ila/#/lesson/u2.5');
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    fireEvent.click(await screen.findByRole('button',{name:'更多'}));
+    fireEvent.click(screen.getByRole('menuitem',{name:'从这里开支线'}));
+    expect((screen.getByRole('textbox',{name:'给 Claude 的消息'}) as HTMLTextAreaElement).value).toBe('从这里开一条支线：');
+    expect(screen.getByRole('button',{name:/^附带当前页面/}).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it('does not offer a track outside lessons',async()=>{
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    fireEvent.click(await screen.findByRole('button',{name:'更多'}));
+    expect(screen.queryByRole('menuitem',{name:'从这里开支线'})).toBeNull();
+  });
 });
