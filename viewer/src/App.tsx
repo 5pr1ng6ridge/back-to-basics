@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getJson } from './lib/api';
 import type { Bookmark, CourseData, Unit } from './lib/types';
 import { LessonContext } from './components/Markdown';
@@ -9,10 +9,22 @@ import { NetworkView } from './components/NetworkView';
 import { NodeView } from './components/NodeView';
 import { nodeFromHash } from './lib/nodes';
 import { PagePanel, clampPaneWidth, readPaneWidth } from './components/PagePanel';
-import { DeskShell } from './components/ChatPanel';
+import { ChatWidth, DeskShell } from './components/ChatPanel';
+import { DeskHeader } from './components/DeskHeader';
 import { setCiteHandler } from './lib/deskContext';
 function unitFromHash(hash:string):string|null {try {return /^#\/lesson\/([^/]+)$/.test(hash)?decodeURIComponent(hash.slice('#/lesson/'.length)):null;}catch{return null;}}
 function navigate(unit:string){window.location.hash=`/lesson/${encodeURIComponent(unit)}`;}
+const lessonHref=(id:string)=>`#/lesson/${encodeURIComponent(id)}`;
+// The end of every lesson points somewhere: the next readable unit, or back to the outline after the last one.
+export function UnitPager({units,unit}:{units:Unit[];unit:string}) {
+  const readable=units.filter(u=>u.has_lesson),index=readable.findIndex(u=>u.id===unit);
+  if(index<0)return null;
+  const prev=readable[index-1],next=readable[index+1];
+  return <nav className="unit-pager" aria-label="上一节与下一节">
+    {prev?<a href={lessonHref(prev.id)} rel="prev"><span>上一节</span>{prev.title}</a>:<span/>}
+    {next?<a href={lessonHref(next.id)} rel="next" className="next"><span>下一节</span>{next.title}</a>:<a href="#/outline" className="next"><span>这门课读完了</span>回到目录</a>}
+  </nav>;
+}
 export default function App() {
   return <DeskShell>{/^\/c\/[^/]+\/$/.test(window.location.pathname)?<CourseApp/>:<RootApp/>}</DeskShell>;
 }
@@ -35,7 +47,12 @@ export function CourseApp() {
     if(typeof ResizeObserver==='undefined')return;
     const observer=new ResizeObserver(update);observer.observe(header.current);return ()=>observer.disconnect();
   },[]);
-  useEffect(()=>{const change=()=>setPaneWidth(old=>clampPaneWidth(old));window.addEventListener('resize',change);return ()=>window.removeEventListener('resize',change);},[]);
+  // The source pane shares the row with a docked Claude sidebar, so it gets whatever width the sidebar leaves.
+  const chatWidth=useContext(ChatWidth),room=useCallback(()=>window.innerWidth-chatWidth,[chatWidth]);
+  useEffect(()=>{
+    const change=()=>setPaneWidth(old=>clampPaneWidth(old,room()));change();
+    window.addEventListener('resize',change);return ()=>window.removeEventListener('resize',change);
+  },[room]);
   const followRef=useRef(follow);followRef.current=follow;
   const bookmarkRef=useRef<Bookmark|null>(null);
   const openCite=useCallback((sid:string,printed:string)=>{setCitation({sid,printed});setCited(old=>old.includes(sid)?old:[...old,sid]);setPaneOpen(true);},[]);
@@ -78,5 +95,15 @@ export function CourseApp() {
   const unit=unitFromHash(hash);
   function toggleFollow(){const next=!follow;setFollow(next);if(next&&data?.bookmark?.unit)navigate(data.bookmark.unit);}
   const materials=[...(data?.course.materials??[]),...cited.filter(sid=>!data?.course.materials.some(m=>m.id===sid)).map(id=>({id,title:id}))];
-  return <div className={paneOpen?'course-app source-open':'course-app'} style={{'--pane-width':`${paneWidth}px`} as React.CSSProperties}><header className="app-header" ref={header}><div className="header-title"><span className={`connection ${connected?'online':''}`} role="status" aria-label={connected?'实时连接已建立':'连接中，将自动重连'} title={connected?'课文实时更新已连接':'正在连接，将自动重连'}/><strong>{data?.course.title??'学习课文'}</strong></div><nav aria-label="课程导航"><a href="/">全部课程</a><a href="/#/graph">知识图谱</a><label className="unit-picker"><span className="sr-only">单元</span><select value={unit??''} onChange={e=>{if(e.target.value)navigate(e.target.value);}}><option value="" disabled>选择单元</option>{data?.units.map(u=><option key={u.id} value={u.id} disabled={!u.has_lesson}>{u.title}{!u.has_lesson?'（尚无课文）':''}</option>)}</select></label><button className={`follow-toggle ${follow?'enabled':''}`} aria-pressed={follow} onClick={toggleFollow}><span aria-hidden="true"/>跟随</button><button aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}>原书</button><a href="#/outline" aria-current={!unit?'page':undefined}>目录</a></nav></header><div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/>:<OutlineView units={data.units}/>}</LessonContext>}</main></div>{paneOpen&&<PagePanel citation={citation} materials={materials} width={paneWidth} onWidth={setPaneWidth} headerHeight={headerHeight} onClose={closePanel}/>}</div>;
+  const picker=<label className="unit-picker"><span className="sr-only">单元</span><select value={unit??''} onChange={e=>{if(e.target.value)navigate(e.target.value);}}><option value="" disabled>选择单元</option>{data?.units.map(u=><option key={u.id} value={u.id} disabled={!u.has_lesson}>{u.title}</option>)}</select></label>;
+  const course=<span className="crumb-course"><a href="#/outline">{data?.course.title??'课程'}</a><span className={`connection ${connected?'online':''}`} role="status" aria-label={connected?'实时连接已建立':'连接中，将自动重连'}/></span>;
+  return <div className={paneOpen?'course-app source-open':'course-app'} style={{'--pane-width':`${paneWidth}px`} as React.CSSProperties}>
+    <DeskHeader ref={header} trail={[course,unit?picker:<span aria-current="page">目录</span>]} actions={<>
+      <button className={`follow-toggle ${follow?'enabled':''}`} aria-pressed={follow} onClick={toggleFollow} title="跟着学习对话翻到老师讲到的地方"><span aria-hidden="true"/>跟随</button>
+      <button aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}>原书</button>
+      <a href="/#/graph">图谱</a>
+    </>}/>
+    <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><UnitPager units={data.units} unit={unit}/></>:<OutlineView units={data.units}/>}</LessonContext>}</main></div>
+    {paneOpen&&<PagePanel citation={citation} materials={materials} width={paneWidth} onWidth={width=>setPaneWidth(clampPaneWidth(width,room()))} headerHeight={headerHeight} onClose={closePanel}/>}
+  </div>;
 }

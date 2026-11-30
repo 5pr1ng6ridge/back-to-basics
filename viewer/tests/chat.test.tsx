@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DeskShell } from '../src/components/ChatPanel';
+import { DeskShell, clampChatWidth } from '../src/components/ChatPanel';
+import { askClaude } from '../src/lib/ask';
 import { CHANGED_EVENT, mergeItems, type ChatItem, type ChatSnapshot } from '../src/lib/chat';
 import { locate } from '../src/lib/deskContext';
 
@@ -62,7 +63,7 @@ describe('sidebar',()=>{
     render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
     await screen.findByText('这页讲什么？');
-    expect(screen.getByText('看着：逆矩阵 · 原书 p.88')).toBeTruthy();
+    expect(screen.getByText('这页讲什么？').closest('.chat-user')?.getAttribute('title')).toBe('看着：逆矩阵 · 原书 p.88');
     expect(screen.getByText('学习库 · page_text strang-ila')).toBeTruthy();
     expect(screen.getByRole('link',{name:'逆矩阵'}).getAttribute('href')).toBe('/#/node/inverse-matrix');
     expect(screen.getByRole('link',{name:'p.88'}).getAttribute('href')).toBe('/api/cite/strang-ila/88');
@@ -158,6 +159,31 @@ describe('sidebar',()=>{
     fireEvent.click(screen.getByRole('button',{name:'移除'}));
     fireEvent.click(screen.getByRole('button',{name:'确认移除'}));
     await waitFor(()=>expect(posted('/api/devices/remove')).toEqual({id:'d1'}));
-    expect(await screen.findByText(/还没有。配对后/)).toBeTruthy();
+    expect(await screen.findByText('还没有配对的设备。')).toBeTruthy();
+  });
+  it('opens with a prompt handed over from a button elsewhere on the desk',async()=>{
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    render(<DeskShell><p>页面</p></DeskShell>);
+    act(()=>askClaude('开始今天的复习。'));
+    expect(((await screen.findByRole('textbox',{name:'给 Claude 的消息'})) as HTMLTextAreaElement).value).toBe('开始今天的复习。');
+    act(()=>askClaude('帮我把待归位的碎片归位。'));
+    expect((screen.getByRole('textbox',{name:'给 Claude 的消息'}) as HTMLTextAreaElement).value).toBe('帮我把待归位的碎片归位。');
+  });
+  it('resizes the docked sidebar from its edge and remembers the width',async()=>{
+    vi.stubGlobal('matchMedia',(query:string)=>({matches:query.includes('min-width'),addEventListener(){},removeEventListener(){}}));
+    vi.stubGlobal('innerWidth',1600);
+    expect(clampChatWidth(200,1600)).toBe(320);expect(clampChatWidth(900,1600)).toBe(760);expect(clampChatWidth(700,1100)).toBe(540);
+    serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    const {container}=render(<DeskShell><p>页面</p></DeskShell>);
+    fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
+    const edge=await screen.findByRole('separator',{name:'调整侧边栏宽度'});
+    const shell=container.querySelector('.desk-shell') as HTMLElement,start=Number(edge.getAttribute('aria-valuenow'));
+    expect(shell.className).toContain('chat-docked');expect(shell.style.getPropertyValue('--chat-width')).toBe(`${start}px`);
+    fireEvent.keyDown(edge,{key:'ArrowLeft'});
+    expect(shell.style.getPropertyValue('--chat-width')).toBe(`${start+24}px`);expect(localStorage.getItem('study-chat-width')).toBe(String(start+24));
+    fireEvent.pointerDown(edge,{clientX:1000});fireEvent.pointerMove(edge,{clientX:900});fireEvent.pointerUp(edge);
+    expect(shell.style.getPropertyValue('--chat-width')).toBe(`${start+124}px`);
+    fireEvent.keyDown(edge,{key:'End'});expect(edge.getAttribute('aria-valuenow')).toBe('760');
+    fireEvent.click(edge);fireEvent.click(edge);expect(edge.getAttribute('aria-valuenow')).toBe(String(start));expect(localStorage.getItem('study-chat-width')).toBeNull();
   });
 });

@@ -10,9 +10,16 @@ describe('vault home and routing',()=>{
   it('renders multiple courses with progress, continue links, exploration and review counts',async()=>{
     window.history.replaceState(null,'','/');vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response(JSON.stringify(data)))));
     render(<App/>);await screen.findByRole('heading',{name:'线性代数'});
-    expect(fetch).toHaveBeenCalledWith('/api/courses',expect.anything());expect(screen.getByText(/已完成 3 \/ 12/)).toBeTruthy();
-    expect(screen.getAllByRole('link',{name:'继续学习'}).map(a=>a.getAttribute('href'))).toEqual(['/c/linear/#/lesson/u1','/c/analysis/#/lesson/limits']);
-    expect(screen.getByRole('link',{name:'为什么有复数？'}).getAttribute('href')).toBe('/c/explore/#/lesson/topic');expect(screen.getByText(/4 项复习到期/)).toBeTruthy();expect(screen.getByText('3 个待探索的问题')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith('/api/courses',expect.anything());
+    // The last course leads the page as one card straight back to where it stopped.
+    const resume=screen.getByRole('link',{name:/^继续学习/});
+    expect(resume.getAttribute('href')).toBe('/c/linear/#/lesson/u1');expect(resume.textContent).toContain('矩阵');
+    expect(screen.getAllByRole('img',{name:'已完成 3 / 12 个单元'}).length).toBe(2);
+    expect(screen.getByRole('link',{name:'线性代数'}).getAttribute('href')).toBe('/c/linear/#/lesson/u1');
+    expect(screen.getByRole('link',{name:'数学分析'}).getAttribute('href')).toBe('/c/analysis/#/lesson/limits');
+    expect(screen.getByText('2 份作答待看')).toBeTruthy();
+    expect(screen.getByRole('link',{name:'为什么有复数？'}).getAttribute('href')).toBe('/c/explore/#/lesson/topic');
+    expect(screen.getByRole('button',{name:'复习 4 项'})).toBeTruthy();expect(screen.getByRole('button',{name:'提一个问题'})).toBeTruthy();
   });
   it.each(['#/lesson/unit%201','#/outline'])('redirects legacy root hash %s to the last course',async(hash)=>{
     window.history.replaceState(null,'',`/${hash}`);vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response(JSON.stringify(data)))));

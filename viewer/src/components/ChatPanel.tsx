@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ASK_EVENT, CHAT_DRAFT_KEY } from '../lib/ask';
 import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type Phase, type PermissionItem, type ToolItem } from '../lib/chat';
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
 import { LessonContext, Markdown } from './Markdown';
 
-const OPEN_KEY='study-chat-open',DRAFT_KEY='study-chat-draft';
+const OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width';
 function stored(key:string):string {try {return localStorage.getItem(key)??'';} catch {return '';}}
 function store(key:string,value:string) {try {if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);} catch {/* Storage is optional. */}}
 
@@ -17,15 +18,47 @@ function useWide(query='(min-width: 1100px)') {
   return wide;
 }
 
+// The docked sidebar keeps the page at least this wide; dragging its edge stays between the two limits.
+export function clampChatWidth(width:number,viewport=window.innerWidth):number {
+  return Math.round(Math.max(320,Math.min(width,760,viewport-560)));
+}
+const defaultChatWidth=()=>clampChatWidth(Math.min(460,Math.max(340,window.innerWidth*.28)));
+function readChatWidth():number|null {const n=Number(stored(WIDTH_KEY));return n>=320&&n<=760?n:null;}
+// Width the docked sidebar takes from the page (0 when it is closed or slides over), so the source pane can make room.
+export const ChatWidth=createContext(0);
+
 // Every desk page sits in this shell: the Claude sidebar docks on the right on wide screens, slides over on narrow ones.
 // Other devices on the network (an iPad) get the same sidebar once paired; the server decides who may use it.
 export function DeskShell({children}:{children:ReactNode}) {
   const [open,setOpen]=useState(()=>stored(OPEN_KEY)==='1'),wide=useWide();
+  const [saved,setSaved]=useState(readChatWidth),[viewport,setViewport]=useState(()=>window.innerWidth);
   const toggle=useCallback((next:boolean)=>{setOpen(next);store(OPEN_KEY,next?'1':'');},[]);
-  return <div className={`desk-shell${open&&wide?' chat-docked':''}`}>{children}
-    {open?<ChatPanel docked={wide} onClose={()=>toggle(false)}/>
+  useEffect(()=>{const change=()=>setViewport(window.innerWidth);window.addEventListener('resize',change);return ()=>window.removeEventListener('resize',change);},[]);
+  // A button elsewhere on the desk asked Claude something: open the sidebar; the panel picks the text up.
+  useEffect(()=>{const ask=()=>toggle(true);window.addEventListener(ASK_EVENT,ask);return ()=>window.removeEventListener(ASK_EVENT,ask);},[toggle]);
+  const width=clampChatWidth(saved??defaultChatWidth(),viewport),docked=open&&wide;
+  const resize=useCallback((next:number|null)=>{
+    const value=next===null?null:clampChatWidth(next);
+    setSaved(value);store(WIDTH_KEY,value===null?'':String(value));
+  },[]);
+  return <ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
+    {open?<ChatPanel docked={wide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
       :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/>问 Claude</button>}
-  </div>;
+  </div></ChatWidth>;
+}
+
+// Drag the sidebar's left edge to resize it; arrow keys work too, double-click goes back to the default width.
+function ChatDivider({width,onWidth}:{width:number;onWidth:(width:number|null)=>void}) {
+  const drag=useRef<{x:number;width:number}|null>(null),lastClick=useRef(0);
+  const end=()=>{drag.current=null;document.body.classList.remove('resizing');};
+  // Firefox reports neither dblclick nor a click count once the pointer was captured, so two quick clicks are counted here.
+  const click=()=>{const now=Date.now();if(now-lastClick.current<400){lastClick.current=0;onWidth(null);}else lastClick.current=now;};
+  return <div className="chat-divider" role="separator" aria-label="调整侧边栏宽度" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={clampChatWidth(760)} aria-valuenow={width} tabIndex={0}
+    onKeyDown={event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();onWidth(event.key==='Home'?320:event.key==='End'?760:width+(event.key==='ArrowLeft'?24:-24));}}}
+    onClick={click}
+    onPointerDown={event=>{drag.current={x:event.clientX,width};event.currentTarget.setPointerCapture?.(event.pointerId);document.body.classList.add('resizing');}}
+    onPointerMove={event=>{if(drag.current)onWidth(drag.current.width+drag.current.x-event.clientX);}}
+    onPointerUp={end} onPointerCancel={end}/>;
 }
 
 const phases:Record<Phase,string>={idle:'',starting:'正在接通 Claude',thinking:'正在思考',writing:'正在回答',tool:'正在动手',permission:'等你决定是否允许'};
@@ -107,7 +140,6 @@ function PairForm({onPaired}:{onPaired:()=>void}) {
   }
   return <form className="chat-pair" onSubmit={event=>{event.preventDefault();void pair();}}>
     <p><strong>这台设备还没配对。</strong></p>
-    <p>侧边栏里的 Claude 能在电脑上读写学习库、运行命令，所以每台设备第一次用都要配对一次，之后就一直可用。</p>
     <ol><li>在运行书桌的电脑上打开侧边栏，点「设备」→「配对新设备」。</li><li>把电脑上显示的 6 位数字填在下面。</li></ol>
     <label>配对码<input value={code} onChange={event=>setCode(event.target.value.replace(/[^\d ]/g,'').slice(0,7))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="配对码" autoFocus/></label>
     <label>这台设备叫<input value={name} onChange={event=>setName(event.target.value.slice(0,40))} placeholder="例如：我的 iPad" aria-label="设备名称"/></label>
@@ -146,7 +178,7 @@ function DevicesPanel() {
     <h3>已配对的设备</h3>
     {data?.devices.length?<ul>{data.devices.map(device=><li key={device.id}><div><strong>{device.name}</strong><small>{device.last_seen?`最近使用 ${when(device.last_seen)}`:''}{device.last_ip?` · ${device.last_ip}`:''}</small></div>
       <button type="button" onClick={()=>void remove(device)}>{confirm===device.id?'确认移除':'移除'}</button></li>)}</ul>
-      :<p className="muted">还没有。配对后，那台设备就能在侧边栏里让 Claude 读写学习库、运行命令；不用了就在这里移除。</p>}
+      :<p className="muted">还没有配对的设备。</p>}
   </section>;
 }
 
@@ -175,7 +207,7 @@ function TerminalNote({sessionId,root,busy}:{sessionId:string|null;root:string;b
   </div>;
 }
 
-export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
+export function ChatPanel({docked,onClose,width=0,onWidth}:{docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void}) {
   const chat=useChat(true);
   const [draft,setDraft]=useState(()=>stored(DRAFT_KEY)),[sending,setSending]=useState(false),[error,setError]=useState('');
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
@@ -213,6 +245,11 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
     const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();onClose();}};
     document.addEventListener('keydown',key);return ()=>document.removeEventListener('keydown',key);
   },[docked,onClose]);
+  // A prompt handed over from a button on the page lands in the box, ready to send.
+  useEffect(()=>{
+    const ask=(event:Event)=>{const text=(event as CustomEvent<string>).detail;if(typeof text==='string'){setDraft(text);input.current?.focus();}};
+    window.addEventListener(ASK_EVENT,ask);return ()=>window.removeEventListener(ASK_EVENT,ask);
+  },[]);
   useEffect(()=>{if(!confirmNew)return;const timer=setTimeout(()=>setConfirmNew(false),4000);return ()=>clearTimeout(timer);},[confirmNew]);
   useLayoutEffect(()=>{if(stick.current&&log.current)log.current.scrollTop=log.current.scrollHeight;},[chat.items,chat.phase,chat.status]);
 
@@ -244,10 +281,10 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
     :chat.status==='error'?<div className="chat-empty" role="alert"><p>侧边栏没能连上书桌：{chat.error}</p><p><button type="button" onClick={chat.retry}>重试</button></p></div>
     :chat.status==='loading'?<p className="chat-empty muted">正在打开…</p>
     :<>{!chat.ready&&<p className="chat-banner" role="alert">没找到 <code>claude</code> 命令。装好 Claude Code 后重启书桌，或用环境变量 <code>STUDY_CLAUDE</code> 指定它的路径。</p>}
-      {chat.items.length===0?<div className="chat-empty"><p>在这里直接问 Claude。它知道你正在读哪一页、原书翻到哪、选中了哪段文字，回答里的笔记和页码都能点开。</p>
+      {chat.items.length===0?<div className="chat-empty">
         <ul className="chat-suggestions">{suggestions(context).map(text=><li key={text}><button type="button" disabled={!usable} onClick={()=>{changeDraft(text);input.current?.focus();}}>{text}</button></li>)}</ul></div>
       :rows(chat.items).map(row=>row.kind==='tools'?<ToolList key={row.id} items={row.items}/>
-        :row.kind==='user'?<div key={row.id} className="chat-user"><p>{row.text}</p>{row.context&&<small>看着：{row.context}</small>}</div>
+        :row.kind==='user'?<div key={row.id} className="chat-user" title={row.context?`看着：${row.context}`:undefined}><p>{row.text}</p></div>
         :row.kind==='assistant'?<div key={row.id} className={`chat-assistant lesson${row.streaming?' streaming':''}`}><Markdown chat text={row.text}/></div>
         :row.kind==='permission'?<PermissionCard key={row.id} item={row} onDecide={(id,decision)=>void act(()=>chatApi.decide(id,decision))}/>
         :<p key={row.id} className={`chat-notice${row.tone==='error'?' error':''}`} role={row.tone==='error'?'alert':undefined}>{row.text}</p>)}
@@ -255,6 +292,7 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
 
   return <>{!docked&&<div className="chat-backdrop" onClick={onClose} aria-hidden="true"/>}
     <aside ref={panel} className={`chat-panel ${docked?'docked':'overlay'}`} role={docked?'complementary':'dialog'} aria-modal={docked?undefined:true} aria-labelledby="chat-title">
+      {docked&&onWidth&&<ChatDivider width={width} onWidth={onWidth}/>}
       <header className="chat-head">
         <div className="chat-title"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/><h2 id="chat-title">Claude</h2>{chat.model&&<small title="当前模型">{chat.model}</small>}{chat.access==='lan'&&chat.device&&<small title="这台设备已配对">· {chat.device.name}</small>}</div>
         <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
@@ -281,7 +319,7 @@ export function ChatPanel({docked,onClose}:{docked:boolean;onClose:()=>void}) {
           onChange={event=>changeDraft(event.target.value)}
           onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
         {error&&<p className="error" role="alert">{error}</p>}
-        <div className="chat-actions"><span className="hint">Enter 发送 · Shift + Enter 换行</span>
+        <div className="chat-actions">
           {chat.busy?<button type="button" onClick={()=>void act(chatApi.stop)}>停止</button>
             :<button type="submit" className="primary" disabled={!usable||sending||!draft.trim()}>{sending?'正在发…':'发送'}</button>}
         </div>

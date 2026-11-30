@@ -69,9 +69,9 @@ describe('capture on the home page',()=>{
   });
   it('lists recent fragments with status, domain and pending count',()=>{
     render(<RecentFragments data={fragments} error=""/>);
-    expect(screen.getByText('1 条待归位，下次和 AI 对话时会处理。')).toBeTruthy();
+    expect(screen.getByRole('button',{name:'归位 1 条'})).toBeTruthy();
     expect(screen.getByRole('link',{name:'撤销操作'}).getAttribute('href')).toBe('/#/node/f-20261125-1');
-    expect(screen.getByText('发芽')).toBeTruthy();expect(screen.getByText('待归位')).toBeTruthy();expect(screen.getByText('理学/数学')).toBeTruthy();
+    expect(screen.getByText('发芽')).toBeTruthy();expect(screen.getByText('待归位')).toBeTruthy();expect(screen.getByText('发芽').getAttribute('title')).toBe('理学/数学');
   });
   it('home keeps working when the fragment API is missing',async()=>{
     stub({'/api/courses':()=>json(courses),'/api/fragments?limit=8':()=>json(courses)});
@@ -90,8 +90,8 @@ describe('node page',()=>{
     expect(screen.getByText(/袜子和鞋：先穿的后脱。/)).toBeTruthy();
     expect(screen.getByRole('link',{name:'https://example.com/a'}).getAttribute('rel')).toContain('noopener');
     expect(document.querySelector('.katex')).toBeTruthy();expect(screen.getByText('哪些操作撤不回？')).toBeTruthy();
-    expect(screen.getByText(/05-碎片\/撤销操作\.md/)).toBeTruthy();
-    expect(screen.getByText('都在讲把一步操作撤回')).toBeTruthy();expect(screen.getByText('还没有节点连到这里。')).toBeTruthy();
+    expect(screen.getByText('已归位').getAttribute('title')).toContain('Obsidian');expect(screen.getByRole('heading',{name:'理解（草稿）'})).toBeTruthy();
+    expect(screen.getByText('都在讲把一步操作撤回')).toBeTruthy();expect(screen.queryByRole('heading',{name:/被谁连到/})).toBeNull();
     const why=screen.getByRole('link',{name:'矩阵乘法'}).parentElement!.querySelector('p')!;expect(why.querySelectorAll('.katex').length).toBe(2);expect(why.textContent).not.toContain('$');
     act(()=>{window.location.hash='/node/inverse-matrix';window.dispatchEvent(new HashChangeEvent('hashchange'));});
     await screen.findByRole('heading',{level:1,name:'逆矩阵'});
@@ -108,7 +108,7 @@ describe('node page',()=>{
     current={...fragmentNode,status:'sprout',fragment:{...fragmentNode.fragment!,draft:'我自己的话'}};
     act(()=>{window.dispatchEvent(new Event('focus'));});
     await waitFor(()=>expect(screen.getByText('发芽')).toBeTruthy());expect(screen.getByText('我自己的话')).toBeTruthy();
-    expect(screen.getByText('这是你改过的版本，AI 不会再覆盖它。')).toBeTruthy();
+    expect(screen.getByText('发芽').getAttribute('title')).toContain('AI 不会再覆盖');expect(screen.getByRole('heading',{name:'理解'})).toBeTruthy();
   });
   it('explains a missing node',async()=>{
     window.history.replaceState(null,'','/#/node/gone');

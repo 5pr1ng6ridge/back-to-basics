@@ -275,12 +275,10 @@ export function StarChart({
           ))}
         </div>
         <div className="star-selection">
-          {current ? (
+          {current && (
             <a className="star-open" href={nodeHref(current.node.id)}>
               阅读《{current.node.title}》 ↗
             </a>
-          ) : (
-            <small>点选节点查看联系</small>
           )}
         </div>
       </div>

@@ -5,6 +5,7 @@ import { nodeHref } from '../lib/markdown';
 import { graphHref, layoutNetwork, recommendations, type Network } from '../lib/network';
 import { InlineMarkdown } from './Markdown';
 import { StarChart } from './StarChart';
+import { DeskHeader } from './DeskHeader';
 export function NetworkView({ params }: { params: URLSearchParams }) {
   const [data, setData] = useState<Network | null>(null),
     [error, setError] = useState('');
@@ -49,21 +50,11 @@ export function NetworkView({ params }: { params: URLSearchParams }) {
   const domains = [...new Set(data?.nodes.map((n) => n.domain) ?? [])].sort();
   return (
     <>
-      <header className="app-header">
-        <strong>学习书桌</strong>
-        <nav>
-          <a href="/">书桌首页</a>
-        </nav>
-      </header>
+      <DeskHeader trail={[<span aria-current="page">图谱</span>]} />
       <main className="network atlas">
         <div className="atlas-head">
           <div>
             <h1>知识图谱</h1>
-            {map && (
-              <p>
-                {map.stars.length} 个节点 · {map.edges.length} 条连线
-              </p>
-            )}
           </div>
           {map && map.stars.length > 0 && (
             <div className="atlas-find">
@@ -116,10 +107,6 @@ export function NetworkView({ params }: { params: URLSearchParams }) {
               </div>
             )}
             <StarChart map={map} selected={selected?.id ?? null} matches={matches} />
-            <div className="atlas-caption">
-              <span>滚轮或双指缩放，拖动画布平移。</span>
-              <span>横向参考课程顺序与已记录的前置知识；渐变表示跨线联系。</span>
-            </div>
             {at && !selected && <p role="status">这个节点已移除。</p>}
             {selected && (
               <div className="atlas-detail">
