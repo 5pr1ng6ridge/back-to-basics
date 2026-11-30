@@ -60,6 +60,7 @@ def main() -> int:
     print(f"学习书桌已启动：{url}")
     if lan_urls:
         print("局域网 / iPad 访问地址：" + "  ".join(lan_urls))
+        print("iPad 上第一次用侧边栏里的 Claude 要配对一次：在这台电脑的侧边栏点「设备」→「配对新设备」。")
     print(f"{opened_note}选课程、点单元，就能重看讲义、翻原书、做题；点「检查」后作答当场保存。")
     print("下次新开 Claude 会话说一句话，老师会取回你课后提交的作答并回应。")
     print()
