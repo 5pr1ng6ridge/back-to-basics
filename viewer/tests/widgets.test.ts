@@ -6,6 +6,7 @@ const valid:Record<WidgetType,object>={
   rowreduce:{v:1,id:'r1',A:[[1,'1/2'],[0,2]],b:[1,2],allow:['eliminate','scale']},
   predict:{v:1,id:'p1',prompt:'$2x=3$',kind:'numeric',reveal:'$x=3/2$'},
   quiz:{v:1,id:'q1',prompt:'选择',kind:'mcq',choices:[{id:'a',text:'A'},{id:'b',text:'B'}]},
+  figure:{v:1,id:'f1',x:[-3,3],y:[-1,9],params:[{name:'a',min:0,max:2,value:1}],items:[{type:'function',y:'a*x^2',label:'y=ax^2'},{type:'point',id:'P',at:[1,1],movable:true}]},
 };
 describe('shared widget schemas (Draft 2020-12)',()=>{
   for(const type of Object.keys(valid) as WidgetType[]){
@@ -21,6 +22,10 @@ describe('shared widget schemas (Draft 2020-12)',()=>{
     expect(()=>parseWidget('rowreduce',JSON.stringify({...valid.rowreduce,goal:'diagonal'}))).toThrow();
     expect(()=>parseWidget('predict',JSON.stringify({...valid.predict,kind:'mcq'}))).toThrow();
     expect(()=>parseWidget('quiz',JSON.stringify({v:1,id:'q',prompt:'?',kind:'mcq'}))).toThrow();
+    expect(()=>parseWidget('figure',JSON.stringify({...valid.figure,items:[]}))).toThrow();
+    expect(()=>parseWidget('figure',JSON.stringify({...valid.figure,items:[{type:'spiral'}]}))).toThrow();
+    expect(()=>parseWidget('figure',JSON.stringify({...valid.figure,items:[{type:'circle',center:[0,0]}]}))).toThrow();
+    expect(()=>parseWidget('figure',JSON.stringify({...valid.figure,items:[{type:'point',at:[0,0],color:'pink'}]}))).toThrow();
   });
   it('reports bad JSON and unknown widget types',()=>{
     expect(()=>parseWidget('quiz','{"v":')).toThrow('JSON 无法解析');

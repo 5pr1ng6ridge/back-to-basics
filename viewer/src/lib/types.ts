@@ -13,7 +13,26 @@ export interface Rowreduce extends Base { title?:string; A:(string|number)[][]; 
 export interface Choice { id:string; text:string }
 export interface Predict extends Base { prompt:string; kind:'mcq'|'numeric'|'text'; choices?:Choice[]; reveal:string }
 export interface Quiz extends Base { prompt:string; kind:'numeric'|'vector'|'matrix'|'expr'|'mcq'|'text'; choices?:Choice[]; multi?:boolean; placeholder?:string }
-export interface WidgetMap { lincomb2d:Lincomb; rowreduce:Rowreduce; predict:Predict; quiz:Quiz }
+// widget:figure (schemas/widgets/figure.schema.json). Coordinates are numbers or expression strings (lib/expr.ts).
+export type FigExpr=number|string;
+export type FigPair=[FigExpr,FigExpr];
+export type FigColor='blue'|'red'|'green'|'orange'|'ink'|'accent'|'muted';
+interface FigStroke { color?:FigColor; style?:'solid'|'dashed'; label?:string }
+export type FigureItem=
+  |({type:'function'; y:string; domain?:FigPair; labelAt?:FigExpr}&FigStroke)
+  |({type:'parametric'; x:string; y:string; t:FigPair}&FigStroke)
+  |{type:'area'; top:string; bottom?:string; x:FigPair; color?:FigColor; label?:string}
+  |{type:'bars'; data:FigPair[]; width?:number; color?:FigColor; label?:string}
+  |{type:'point'; at:FigPair; id?:string; movable?:boolean; color?:FigColor; label?:string}
+  |({type:'vector'; from?:FigPair; to:FigPair}&FigStroke)
+  |({type:'segment'; from:FigPair; to:FigPair}&FigStroke)
+  |({type:'line'; through:[FigPair,FigPair]}&FigStroke)
+  |({type:'circle'; center:FigPair; r:FigExpr; fill?:boolean}&FigStroke)
+  |({type:'polygon'; points:FigPair[]; fill?:boolean}&FigStroke)
+  |{type:'text'; at:FigPair; tex:string; color?:FigColor};
+export interface FigParam { name:string; label?:string; min:number; max:number; step?:number; value:number }
+export interface Figure extends Base { title?:string; caption?:string; x:[number,number]; y:[number,number]; equal?:boolean; axes?:boolean; grid?:boolean; height?:number; params?:FigParam[]; readouts?:{label:string; value:FigExpr; digits?:number}[]; items:FigureItem[] }
+export interface WidgetMap { lincomb2d:Lincomb; rowreduce:Rowreduce; predict:Predict; quiz:Quiz; figure:Figure }
 export type WidgetType = keyof WidgetMap;
 
 export interface AttemptEntry extends Verdict { answer:unknown; at:string; count:number; reviewed:boolean }

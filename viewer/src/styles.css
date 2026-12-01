@@ -238,3 +238,10 @@ body.resizing{cursor:col-resize;user-select:none}
 .node-branches>button{padding-left:0}.node-from{color:var(--muted);text-decoration:none}.node-from:hover{color:var(--accent)}
 .station-no{display:inline-block;min-width:1.8em;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
 .stations .planned button{flex:none;padding:.15em .7em}
+:root{--fig-blue:#2a6fb5;--fig-red:#b8432f;--fig-green:#3d6a3a;--fig-orange:#c26a1a;--fig-ink:var(--ink);--fig-accent:var(--accent);--fig-muted:var(--muted)}
+@media(prefers-color-scheme:dark){:root{--fig-blue:#5a9be0;--fig-red:#e07a63;--fig-green:#8fbf84;--fig-orange:#e09a52}}
+.vector-plot.figure-plot{max-width:none}.figure-plot.no-grid{--mafs-line-color:transparent}.figure-plot .mafs-shadow text{fill:var(--muted)}
+.figure-foot{margin-top:10px;font-size:.78rem;color:var(--muted)}.figure-foot p{margin:.35em 0}.figure-readouts{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--ink)}.figure-readouts output{font-variant-numeric:tabular-nums}
+.figure-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px}.figure-tools button{font-size:.75rem;padding:.15em .7em}
+.mermaid-figure{margin:24px 0;overflow-x:auto;text-align:center}.mermaid-figure svg{max-width:100%;height:auto;min-width:var(--mermaid-min,0)}.mermaid-pending{color:var(--muted);opacity:.6}
+.lesson img,.node-body img{max-width:100%;height:auto;display:block;margin:18px auto}

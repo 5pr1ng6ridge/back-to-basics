@@ -5,6 +5,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { headingId, nodeHref, parseCite, parseNodeLink, urlTransform } from '../lib/markdown';
 import { Widget } from '../widgets/Widget';
+import { Mermaid } from './Mermaid';
 interface MdNode { type?:string; value?:string; children?:MdNode[]; data?:{hProperties?:Record<string,string>} }
 function plain(node:MdNode):string {return node.value??node.children?.map(plain).join('')??'';}
 function headingIds() {return (tree:MdNode) => {
@@ -28,7 +29,9 @@ const components:Components={
     if(code?.type==='element'&&code.tagName==='code') {
       const classes=code.properties.className;
       const lang=Array.isArray(classes)?classes.map(String).find(c=>c.startsWith('language-widget:')):undefined;
-      if(lang) return <Widget type={lang.slice('language-widget:'.length)} source={code.children.map(child=>child.type==='text'?child.value:'').join('')}/>;
+      const source=()=>code.children.map(child=>child.type==='text'?child.value:'').join('');
+      if(lang) return <Widget type={lang.slice('language-widget:'.length)} source={source()}/>;
+      if(Array.isArray(classes)&&classes.includes('language-mermaid')) return <Mermaid source={source()}/>;
     }
     return <pre>{children}</pre>;
   },
