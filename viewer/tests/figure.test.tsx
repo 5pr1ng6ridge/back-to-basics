@@ -4,6 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { compileFigure, envOf, initialState, niceStep, sampleCurve, type Shape } from '../src/lib/figure';
 import type { Figure } from '../src/lib/types';
 import { Widget } from '../src/widgets/Widget';
+import { parseWidget } from '../src/lib/widgets';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // jsdom has no ResizeObserver; Mafs only needs it to measure its width.
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -63,5 +66,11 @@ describe('widget:figure geometry', () => {
     cleanup();
     render(<Widget type="figure" source={JSON.stringify({ ...base, items: [{ type: 'function', y: '2x' }] })}/>);
     expect(screen.getByRole('alert').textContent).toContain('乘号不能省略');
+  });
+  it('accepts the figure examples in the teaching guide', () => {
+    const guide = readFileSync(resolve(process.cwd(), '../skills/teach/references/lesson-format.md'), 'utf8');
+    const examples = [...guide.matchAll(/```widget:figure\n([\s\S]*?)\n```/g)].map(m => m[1]);
+    expect(examples.length).toBeGreaterThan(0);
+    for (const source of examples) expect(compileFigure(parseWidget('figure', source)).shapes({ a: 1, b: 1 }).length).toBeGreaterThan(0);
   });
 });

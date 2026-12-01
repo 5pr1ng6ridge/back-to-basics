@@ -97,6 +97,47 @@
 
 组件用精确分数计算，记录每步的乘数 $\ell_{ij}$。`goal`: `upper` / `rref`；`allow` 可含 `scale`。提交结果不自动判（kind `elimination`，待看）：用 `attempts_pending` 取回操作序列，对照 `math_compute("elim", A, b)` 在对话里点评。
 
+### figure——通用图（函数、几何、面积、柱状图，可加滑块和可拖动的点）
+
+````markdown
+```widget:figure
+{"v":1,"id":"f1","title":"$y=a\\sin(bx)$：$b$ 变大，周期怎样变？","x":[-6.5,6.5],"y":[-3,3],
+ "params":[{"name":"a","min":0,"max":2.5,"step":0.1,"value":1},{"name":"b","min":0.5,"max":3,"step":0.1,"value":1}],
+ "readouts":[{"label":"\\text{周期}\\;2\\pi/b","value":"2*pi/b","digits":2}],
+ "items":[{"type":"function","y":"a*sin(b*x)","label":"y"},
+          {"type":"function","y":"a","style":"dashed","color":"muted"},
+          {"type":"point","at":["pi/(2*b)","a"],"label":"\\text{峰}","color":"red"}],
+ "caption":"虚线是振幅 $a$。"}
+```
+````
+
+- `x`、`y`：可见范围 `[min, max]`。画圆、角度、向量等几何图时加 `"equal":true`（两轴单位长度相同）。`grid`/`axes` 可关，`height` 160–560（默认 320）。
+- `items`（最多 40 个）：`function`（`y` 是 x 的表达式，可选 `domain`、`labelAt`）、`parametric`（`x`、`y` 是 t 的表达式，`t` 范围）、`area`（`top`、`bottom` 之间、`x` 范围内着色）、`bars`（`data` 为 `[x, 高度]`）、`point`、`vector`（`from` 默认原点）、`segment`、`line`（过两点的直线）、`circle`（`center`、`r`，`fill`）、`polygon`、`text`（`at`、`tex`）。
+- 颜色 `color`：`blue` `red` `green` `orange` `ink` `accent` `muted`；`style`：`solid` / `dashed`。`label` / `tex` 是**不带 `$`** 的 TeX，例如 `"\\boldsymbol{v}"`。
+- **任何坐标、半径、范围都可以写成表达式字符串**，里面能用：滑块名（`params[].name`，最多 4 个）、可拖动点的坐标 `P.x` / `P.y`、常数 `pi` `e`、函数 `sin cos tan asin acos atan atan2 sinh cosh tanh exp ln log10 log2 sqrt abs floor ceil sign min max mod`。乘号不能省（`2*x`，不是 `2x`）；乘方用 `^`；没有 `log`，写 `ln` / `log10` / `log2`。语法见 `harness/schemas/widgets/figure-expr.md`。
+- 可拖动的点：`{"type":"point","id":"A","at":[-2,0],"movable":true}`，`at` 必须是数字。别的元素用 `A.x`、`A.y` 跟着它动，例如以 AB 为直径的圆：`"center":["(A.x+B.x)/2","(A.y+B.y)/2"],"r":"sqrt((A.x-B.x)^2+(A.y-B.y)^2)/2"`。
+- `readouts`（最多 4 个）：实时显示的数值，`label` 是 TeX、`value` 是表达式、`digits` 默认 3。
+- 学习者拖动后可以点「复原」回到初始状态。这个组件**不提交作答**：要学习者给出结论，就在它后面接一道 `predict` 或 `quiz`。
+- 值无定义（除以 0、负数开方）的地方不画，曲线会在渐近线处自动断开，不是错误。
+- 校验会拦下：未知名称、省略乘号、括号不配对、可拖动的点缺 `id`、滑块的 `min ≤ value ≤ max` 不成立。
+
+## 流程图（Mermaid）
+
+流程、步骤、分类、因果和概念之间的结构，用 Mermaid 代码块画。书桌和 Obsidian 都能显示，写法相同：
+
+````markdown
+```mermaid
+flowchart LR
+  A[新点 p] --> B{p 在当前圆内?}
+  B -- 是 --> C[圆不变]
+  B -- 否 --> D[p 一定在新圆的边界上]
+```
+````
+
+- 常用：`flowchart LR` / `TD`、`sequenceDiagram`、`stateDiagram-v2`、`mindmap`。节点文字含括号、引号等符号时用 `A["f(x) 的值"]` 包起来。
+- Mermaid 里不渲染公式：数学关系用 `figure`，或者把公式写在正文里。
+- 一张图不超过十几个节点；太大就拆成两张。
+
 ## 作答记录
 
 查看器会保存每题最近的提交和判定。学习者重新打开讲义时，答案、判定和提交次数都会恢复；你在对话里用 `attempt_record` 记下的审阅判定会显示为「导师审阅」。所以不要靠改组件 `id` 来让学习者重做：要重练就加一道新题，用新的 id。
