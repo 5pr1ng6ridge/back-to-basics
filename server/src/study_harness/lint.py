@@ -13,7 +13,7 @@ from urllib.parse import unquote
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import unescapeAll
 
-from . import labels, paths, schemas
+from . import figure, labels, paths, schemas
 
 
 @dataclass
@@ -164,7 +164,9 @@ def _katex(segments: list[dict], errors: list[str], warnings: list[str]) -> None
             raise ValueError("KaTeX 校验脚本返回格式不正确")
         for row in results:
             if row["error"]:
-                errors.append(f"L{segments[row['i']]['line']}: KaTeX 公式解析失败：{row['error']}")
+                segment = segments[row["i"]]
+                field = f"组件 {segment['field']}：" if "field" in segment else ""
+                errors.append(f"L{segment['line']}: {field}KaTeX 公式解析失败：{row['error']}")
     except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
         warnings.append(f"L{segments[0]['line']}: 未做 KaTeX 校验：{exc}")
 
@@ -226,25 +228,40 @@ _JSON_ESCAPE_TRAP = re.compile(
     r"[\b\f\t\r]|\n(?:abla|e|eq|eg|u|ot|otin|mid|exists|subset|subseteq|supseteq|leq|geq|parallel|warrow|earrow|ewline)(?![A-Za-z])")
 
 
-def _widget_texts(obj: dict) -> list[tuple[str, str]]:
+def _widget_texts(obj: dict, *, is_figure: bool = False) -> list[tuple[str, str]]:
     """组件里按 Markdown + KaTeX 渲染的字段。"""
-    texts = [(key, obj[key]) for key in ("prompt", "reveal", "title") if isinstance(obj.get(key), str)]
+    fields = ("prompt", "reveal", "title", "caption") if is_figure else ("prompt", "reveal", "title")
+    texts = [(key, obj[key]) for key in fields if isinstance(obj.get(key), str)]
     for n, choice in enumerate(obj.get("choices") or []):
         if isinstance(choice, dict) and isinstance(choice.get("text"), str):
             texts.append((f"choices[{n}].text", choice["text"]))
     return texts
 
 
-def _lint_widget_math(obj: dict, line: int, errors: list[str], warnings: list[str]) -> list[dict]:
-    segments = []
-    for field, text in _widget_texts(obj):
-        # Widget strings are never table rows; \|v\| norms must not trip the table check.
-        found = _scan_math(text, lambda i: line, errors, warnings, tables=False)
+def _lint_widget_math(obj: dict, line: int, errors: list[str], warnings: list[str], *, is_figure: bool = False) -> list[dict]:
+    def check_json_escapes(field: str, text: str) -> None:
         # Checked on the whole field: a swallowed "\n…" also breaks the $…$ pairing itself.
         if _JSON_ESCAPE_TRAP.search(text):
             errors.append(f"L{line}: 组件 {field} 里有被 JSON 转义吞掉的 TeX 反斜杠（\"\\frac\" 会被读成换页符 + rac），"
                           "JSON 字符串中的反斜杠要写两次：\"\\\\frac\"。")
+
+    segments = []
+    for field, text in _widget_texts(obj, is_figure=is_figure):
+        # Widget strings are never table rows; \|v\| norms must not trip the table check.
+        found = _scan_math(text, lambda i: line, errors, warnings, tables=False)
+        if is_figure:
+            for segment in found:
+                segment["field"] = field
+        check_json_escapes(field, text)
         segments += found
+    if is_figure:
+        for group in ("items", "params", "readouts"):
+            for i, entry in enumerate(obj.get(group, [])):
+                for key in ("label", "tex"):
+                    if key in entry:
+                        field = f"{group}[{i}].{key}"
+                        check_json_escapes(field, entry[key])
+                        segments.append({"tex": entry[key], "display": False, "line": line, "field": field})
     return segments
 
 
@@ -260,13 +277,17 @@ def lint_markdown(course, md: str, *, unit: str | None = None, kind: str = "less
         if kind == "transcript":
             errors.append(f"L{line}: 转录文本不允许 widget 组件围栏。")
             continue
-        if error:
-            errors.append(f"L{line}: {error}")
+        if error is not None or obj is None:
+            errors.append(f"L{line}: {error or '组件 JSON 必须是一个对象'}")
             continue
-        for error in schemas.validate_widget(widget_type, obj):
-            errors.append(f"L{line}: 组件不符合 schema：{error}")
-        segments += _lint_widget_math(obj, line, errors, warnings)
+        schema_errors = schemas.validate_widget(widget_type, obj)
+        errors.extend(f"L{line}: 组件不符合 schema：{error}" for error in schema_errors)
         wid = obj.get("id")
+        if widget_type != "figure":
+            segments += _lint_widget_math(obj, line, errors, warnings)
+        elif not schema_errors:
+            errors.extend(f"L{line}: 图 {wid}：{message}" for message in figure.check(obj))
+            segments += _lint_widget_math(obj, line, errors, warnings, is_figure=True)
         if isinstance(wid, str):
             if wid in ids:
                 errors.append(f"L{line}: 组件 id {wid!r} 重复，请使用唯一 id。")

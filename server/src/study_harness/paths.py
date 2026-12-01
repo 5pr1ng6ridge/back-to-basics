@@ -63,6 +63,38 @@ def sanitize_filename(name: str, max_len: int = 120) -> str:
     return s[:max_len].rstrip(". ")
 
 
+def resolve_inside(root: Path, path: str | Path) -> Path:
+    """Resolve a path and its symlinks within the given root."""
+    root = root.resolve()
+    resolved = (root / path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError("路径超出学习库。")
+    return resolved
+
+
+IMAGE_TYPES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+    ".svg": "image/svg+xml", ".webp": "image/webp", ".bmp": "image/bmp",
+}
+
+
+def vault_image(root: Path, relative: str) -> tuple[Path, str] | None:
+    """Find an image whose requested and resolved paths are visible inside the vault."""
+    candidate = Path(relative)
+    if (candidate.anchor or "\\" in relative or any(part.startswith(".") for part in relative.split("/"))
+            or candidate.suffix.lower() not in IMAGE_TYPES):
+        return None
+    try:
+        root = root.resolve()
+        resolved = resolve_inside(root, candidate)
+        media_type = IMAGE_TYPES.get(resolved.suffix.lower())
+        if media_type and not any(part.startswith(".") for part in resolved.relative_to(root).parts) and resolved.is_file():
+            return resolved, media_type
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return None
+
+
 def now() -> datetime:
     """Local, timezone-aware now. STUDY_NOW (ISO 8601) freezes the clock for tests."""
     fixed = os.environ.get("STUDY_NOW")

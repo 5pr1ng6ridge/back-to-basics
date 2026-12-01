@@ -505,6 +505,17 @@ def create_app(course_or_study) -> Starlette:
             log.exception("节点读取失败")
             return JSONResponse({"error": "节点暂时无法读取。"}, status_code=500)
 
+    def vault_file(request):
+        image = paths.vault_image(study.root, request.path_params["path"])
+        if image is None:
+            raise HTTPException(404, "找不到该图片。")
+        path, media_type = image
+        return FileResponse(path, media_type=media_type, headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            "Cache-Control": "no-cache",
+        })
+
     def chat_access(request, write: bool = False):
         """返回 ('local' | 'lan', 设备或 None)；不允许时返回现成的错误响应。"""
         from . import desk_access
@@ -700,6 +711,7 @@ def create_app(course_or_study) -> Starlette:
     routes = [Route("/health", health), Route("/api/courses", courses_get),
               Route("/api/network", network_get), Route("/api/fragments", fragments_get), Route("/api/capture", capture_post, methods=["POST"]),
               Route("/api/node/{id}", node_get),
+              Route("/api/vault-file/{path:path}", vault_file),
               Route("/api/cite/{sid}/{printed}", cite_page),
               Route("/api/chat", chat_get), Route("/api/chat/events", chat_events),
               Route("/api/chat/send", chat_send, methods=["POST"]), Route("/api/chat/decide", chat_decide, methods=["POST"]),

@@ -39,6 +39,7 @@ MODULES = [
     "concepts",     # concept_status
     "tracks",       # track_create, track_update
     "nodes",        # capture, place, nodes
+    "figure",  # figure_save
 ]
 
 

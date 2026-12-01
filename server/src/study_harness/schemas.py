@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 
 from .paths import SCHEMAS_DIR
 
-WIDGET_TYPES = ("lincomb2d", "rowreduce", "predict", "quiz")
+WIDGET_TYPES = ("lincomb2d", "rowreduce", "predict", "quiz", "figure")
 
 
 @lru_cache(maxsize=None)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import difflib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,7 +16,7 @@ from urllib.parse import quote
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, labels, notes, paths, store
+from . import context, labels, lint, notes, paths, store
 from .context import Study
 
 FRAGMENT_DIR = "05-碎片"
@@ -158,6 +159,7 @@ def _norm(value: str) -> str:
 
 class Graph:
     def __init__(self, nodes: list[Node], root: Path):
+        self.root = root
         self.nodes = nodes
         self.by_id = {node.id: node for node in nodes}
         self._paths = {_norm(node.path.relative_to(root).with_suffix("").as_posix()): node for node in nodes}
@@ -331,8 +333,31 @@ def _escape_link_text(text: str) -> str:
     return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
 
 
+def _image_embed(root: Path, inner: str) -> str | None:
+    target, _, alt = inner.partition("|")
+    target, alt = target.strip(), alt.strip()
+    candidate = Path(target)
+    if (candidate.anchor or "\\" in target or any(part.startswith(".") for part in target.split("/"))
+            or candidate.suffix.lower() not in paths.IMAGE_TYPES):
+        return None
+    relative = target
+    if paths.vault_image(root, relative) is None:
+        matches = []
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+            if candidate.name in files:
+                match = (Path(folder) / candidate.name).relative_to(root).as_posix()
+                if paths.vault_image(root, match) is not None:
+                    matches.append(match)
+        if not matches:
+            return None
+        relative = min(matches, key=lambda path: (len(path), path))
+    shown = candidate.stem if not alt or alt.isdecimal() else alt
+    return f"![{_escape_link_text(shown)}](/api/vault-file/{quote(relative)})"
+
+
 def note_markdown(g: Graph, node: Node, materials: dict[str, str] | None = None) -> str:
-    """笔记正文转成书桌可渲染的 Markdown：可解析双链 → node: 链接，其余双链 → 纯文本。"""
+    """把笔记里的双链和图片嵌入转换成书桌 Markdown。"""
     lines = node.preamble.splitlines(keepends=True)
     for i, line in enumerate(lines):
         if line.strip():
@@ -340,9 +365,11 @@ def note_markdown(g: Graph, node: Node, materials: dict[str, str] | None = None)
                 del lines[i]
             break
     filled = (raw for _, raw in node.sections if _COMMENT.sub("", notes._content(raw)).strip())
-    body = _COMMENT.sub("", "".join(lines) + "".join(filled))
+    body = "".join(lines) + "".join(filled)
 
     def replace(match: re.Match) -> str:
+        if match[1] and (embed := _image_embed(g.root, match[2])) is not None:
+            return embed
         shown, target, _ = g.wikilink(match[2])
         if target is not None:
             return f"[{_escape_link_text(shown)}](node:{quote(target.id, safe='')})"
@@ -351,7 +378,27 @@ def note_markdown(g: Graph, node: Node, materials: dict[str, str] | None = None)
             return f"[{_escape_link_text(shown)}](/api/page/{quote(sid, safe='')}/{pdf[2]}.png)"
         return shown
 
-    return _WIKILINK.sub(replace, body).strip() + "\n"
+    parts, prose = [], []
+    start = 0
+    for fence in lint._fences(body):
+        # Comments opened before a fence can hide it. Markers inside a fence are literal.
+        while (opening := body.find("%%", start, fence.start)) != -1:
+            closing = body.find("%%", opening + 2)
+            if closing == -1:
+                break
+            prose.append(body[start:opening])
+            start = closing + 2
+        if fence.start < start:
+            continue
+        prose.append(body[start:fence.start])
+        text = _WIKILINK.sub(replace, "".join(prose))
+        parts.extend((text if parts else text.lstrip(), body[fence.start:fence.end]))
+        prose.clear()
+        start = fence.end
+    prose.append(_COMMENT.sub("", body[start:]))
+    tail = _WIKILINK.sub(replace, "".join(prose))
+    markdown = "".join(parts) + tail.rstrip() if parts else tail.strip()
+    return markdown if markdown.endswith("\n") else markdown + "\n"
 
 
 def node_detail(study: Study, id: str) -> dict:
