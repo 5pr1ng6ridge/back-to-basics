@@ -130,7 +130,8 @@ def track_create(id: str, title: str, goal: str, stations: list[str | dict], ori
     with suppress(Exception):
         from .viewer_http import viewer_url
         url = viewer_url(selected)
-    return {"course": id, "title": title, "units": course.get_units(selected), "url": url}
+    result = {"course": id, "title": title, "units": course.get_units(selected), "url": url}
+    return notes.refresh_pages(result, study, (id,))
 
 
 def track_update(track: str | None = None, add: list[str | dict] | None = None, status: str | None = None,
@@ -174,8 +175,9 @@ def track_update(track: str | None = None, add: list[str | dict] | None = None, 
         if updates:
             writes[selected.course_yaml] = store.dumps_yaml(meta)
         _write_state(writes)
-        return {"course": selected.id, "kind": meta["kind"], "status": meta.get("status", "active"),
-                "goal": meta.get("goal"), "units": course.get_units(selected)}
+        result = {"course": selected.id, "kind": meta["kind"], "status": meta.get("status", "active"),
+                  "goal": meta.get("goal"), "units": course.get_units(selected)}
+    return notes.refresh_pages(result, selected.study, (selected.id,))
 
 
 def register(mcp: MCPServer) -> None:

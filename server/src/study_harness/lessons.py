@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, lint, schemas, store
+from . import context, lint, notes, schemas, store
 
 
 def _compatible(widget_type: str, widget: dict, key_kind: str) -> bool:
@@ -78,7 +78,7 @@ def lesson_save(unit: str, markdown: str, keys: dict | None = None, mode: str = 
                 result["lan_urls"] = lan_urls
     except Exception as exc:
         result["viewer_error"] = f"课件已保存，但阅读器未启动：{exc}"
-    return result
+    return notes.refresh_pages(result, course.study, (course.id,))
 
 
 def lesson_get(unit: str) -> dict:

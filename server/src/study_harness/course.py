@@ -8,7 +8,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, labels, paths, schemas, store
+from . import context, labels, notes, paths, schemas, store
 from .context import Course
 
 
@@ -60,7 +60,7 @@ def course_create(id: str, title: str, rigor: str = "undergrad", language: str =
         store.write_yaml(course.course_yaml, meta)
         store.write_json(course.progress_json, {"v": 1, "bookmark": None, "units": {}})
     study.set_active(id)
-    return {"root": paths.posix(study.root), "course": meta}
+    return notes.refresh_pages({"root": paths.posix(study.root), "course": meta}, study, (id,))
 
 
 def course_open(root: str | None = None, course: str | None = None) -> dict:
@@ -69,7 +69,10 @@ def course_open(root: str | None = None, course: str | None = None) -> dict:
     if course is not None:
         study.course(course)
         study.set_active(course)
-    return course_get()
+    result = _course_get(study.course())
+    if context.claim_initial_home_refresh(study, opened=True):
+        notes.refresh_pages(result, study)
+    return result
 
 
 def unit_reference(study: context.Study, course_id: str, unit: str | None) -> dict:
@@ -140,7 +143,10 @@ def course_summaries(study) -> list[dict]:
 def course_list() -> dict:
     """列出学习库的全部课程和支线、进度、书签和下一可学单元；current 是本对话课程。"""
     study = context.get_study()
-    return {"last": study.last_id(), "current": study.active_id(), "courses": course_summaries(study)}
+    result = {"last": study.last_id(), "current": study.active_id(), "courses": course_summaries(study)}
+    if context.claim_initial_home_refresh(study):
+        notes.refresh_pages(result, study)
+    return result
 
 
 def _satisfied(units: list[dict], states: dict) -> set[str]:
@@ -178,6 +184,13 @@ def find_unit(course: Course, unit: str) -> dict:
 def course_get(course: str | None = None) -> dict:
     """返回课程材料、单元进度、书签、待复习/待判题数和查看器地址；附状态文件校验错误。"""
     selected = context.get_course(course)
+    result = _course_get(selected)
+    if context.claim_initial_home_refresh(selected.study):
+        notes.refresh_pages(result, selected.study)
+    return result
+
+
+def _course_get(selected: Course) -> dict:
     invalid = []
     loaded = {}
     files = [(selected.course_yaml, "course", "yaml"), (selected.outline_yaml, "outline", "yaml"),
@@ -356,7 +369,8 @@ def outline_save(yaml_text: str) -> dict:
             return {"ok": False, "errors": errors, "units": 0}
         store.write_yaml(course.outline_yaml, outline)
         store.write_json(course.progress_json, progress)
-    return {"ok": True, "errors": [], "units": len(outline["units"])}
+    result = {"ok": True, "errors": [], "units": len(outline["units"])}
+    return notes.refresh_pages(result, course.study, (course.id,))
 
 
 def update_progress(course: Course, unit: str, *, state: str | None = None,
@@ -404,7 +418,9 @@ def progress_update(unit: str, state: str | None = None, anchor: str | None = No
     """更新单元状态和书签；anchor 是标题原文，step 是教学阶段；done 自动解锁满足前置条件的单元。"""
     bookmark = {key: value for key, value in {"anchor": anchor, "step": step, "note": note}.items()
                 if value is not None}
-    return update_progress(context.get_course(), unit, state=state, bookmark=bookmark if bookmark else None)
+    course = context.get_course()
+    result = update_progress(course, unit, state=state, bookmark=bookmark if bookmark else None)
+    return notes.refresh_pages(result, course.study, (course.id,))
 
 
 def register(mcp: MCPServer) -> None:

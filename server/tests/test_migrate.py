@@ -66,16 +66,20 @@ def test_upgrade_preserves_layout_data_port_and_is_idempotent(legacy, monkeypatc
     assert study.vault_config() == {**original_config, 'viewer': {'port': context.default_port('demo')}}
     assert store.read_json(study.state_json) == {'last': 'demo', 'other': 'preserve'}
     assert study.course_ids() == ['demo']
+    home = study.root / '00-home.md'
+    original_home = outside.pop(home.relative_to(study.root))
+    assert home.read_bytes().startswith(original_home + b'\n\n<!-- study:home:start -->\n')
+    assert '<!-- study:home:end -->' in store.read_text(home)
     for relative, data in outside.items():
         assert (study.root / relative).read_bytes() == data
-    before = {p.relative_to(study.study_dir): (p.read_bytes(), p.stat().st_mtime_ns)
-              for p in study.study_dir.rglob('*') if p.is_file()}
-    second = migrate.upgrade_vault(study)
+    before = {p.relative_to(study.root): (p.read_bytes(), p.stat().st_mtime_ns)
+              for p in study.root.rglob('*') if p.is_file()}
+    second = migrate.vault_upgrade()
     assert second == {'backup': None, 'moved': [], 'merged': [], 'conflicts': [],
                       'port': result['port'], 'explore': None,
                       'fragments_from_questions': 0, 'notes_updated': []}
-    after = {p.relative_to(study.study_dir): (p.read_bytes(), p.stat().st_mtime_ns)
-             for p in study.study_dir.rglob('*') if p.is_file()}
+    after = {p.relative_to(study.root): (p.read_bytes(), p.stat().st_mtime_ns)
+             for p in study.root.rglob('*') if p.is_file()}
     assert after == before
     assert len(list(backup.parent.iterdir())) == 1
     # Tools continue to read the migrated material, including from another course.

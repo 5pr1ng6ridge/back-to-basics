@@ -51,8 +51,8 @@ def test_create_track_and_resolve_fragment_origin(vault, monkeypatch):
     ]
     assert selected.progress() == {'v': 1, 'bookmark': None,
                                    'units': {'s1': {'state': 'ready'}, 's2': {'state': 'ready'}}}
-    assert path not in notes._CACHE
-    assert notes._read_note(path)[0] == {**before_fields, 'branches': ['older', 'projections']}
+    assert notes._CACHE[path][1] == {**before_fields, 'branches': ['older', 'projections']}
+    assert '起点 [[投影有什么用？]]' in store.read_text(vault.root / '00-home.md')
     assert store.read_text(path).split('---\n', 2)[2] == body
     saved = path.read_bytes()
     with pytest.raises(ToolError, match='已存在'):

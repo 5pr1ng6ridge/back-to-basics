@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,8 @@ from ruamel.yaml import YAML
 
 from . import context, labels, paths, store
 from .context import Course, Study
+
+log = logging.getLogger(__name__)
 
 PROTECTED = {"我的理解", "我的解答"}
 _KINDS = {"concept", "theorem", "definition", "method", "exercise", "connection", "extension", "application"}
@@ -208,7 +212,8 @@ def note_upsert(kind: str, id: str, title: str, fields: dict | None = None,
                 expected_sha: str | None = None, cites_mode: str = "merge") -> dict:
     study = context.get_study()
     with store.file_lock(study.study_dir / "note-index"):
-        return _upsert(study, study.course(), kind, id, title, fields, sections, cites, expected_sha, cites_mode)
+        result, courses = _upsert(study, study.course(), kind, id, title, fields, sections, cites, expected_sha, cites_mode)
+    return refresh_pages(result, study, courses, note_id=id)
 
 
 def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sha, cites_mode):
@@ -280,6 +285,8 @@ def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sh
         current_sha = store.sha256_text(text)
         if expected_sha is not None and (not exists or expected_sha != current_sha):
             raise ToolError(f"笔记已变化；当前 sha={current_sha}。请先 note_get，再用当前 sha 合并更新。")
+        previous = front.get("courses")
+        previous_courses = [cid for cid in previous if isinstance(cid, str)] if isinstance(previous, list) else []
         for key, value in fields.items():
             if key in {"id", "kind", "title", "updated", "cites"}:
                 warnings.append(f"已忽略 fields.{key}；请使用对应专用参数。")
@@ -328,8 +335,8 @@ def _upsert(study, course, kind, id, title, fields, sections, cites, expected_sh
         result = "---\n" + _dump_frontmatter(front) + "---\n" + preamble + "".join(raw for _, raw in chunks)
         store.atomic_write_text(path, result)
         _CACHE.pop(path, None)
-    return {"path": path.relative_to(study.root).as_posix(), "sha": store.sha256_text(result),
-            "created": not exists, "warnings": warnings}
+    return ({"path": path.relative_to(study.root).as_posix(), "sha": store.sha256_text(result),
+             "created": not exists, "warnings": warnings}, [*previous_courses, *courses])
 
 
 def note_find(query: str, kind: str | None = None, limit: int = 20) -> dict:
@@ -362,7 +369,8 @@ def _outline_progress(course: Course):
 def _auto_block(path: Path, name: str, content: str, heading: str) -> str:
     start, end = f"<!-- study:{name}:start -->", f"<!-- study:{name}:end -->"
     with store.file_lock(path):
-        text = store.read_text(path, heading + "\n\n")
+        previous = store.read_text(path, heading + "\n\n")
+        text = previous
         if text.count(start) != text.count(end) or text.count(start) > 1:
             raise ToolError(f"{path.name} 的自动区块标记不完整或重复；请修复 {start} / {end} 后重试。")
         block = start + "\n" + content.rstrip() + "\n" + end
@@ -373,7 +381,8 @@ def _auto_block(path: Path, name: str, content: str, heading: str) -> str:
             text = text[:first] + block + text[last + len(end):]
         else:
             text += ("" if text.endswith("\n\n") else "\n\n") + block + "\n"
-        store.atomic_write_text(path, text)
+        if text != previous:
+            store.atomic_write_text(path, text)
     return text
 
 
@@ -484,6 +493,39 @@ def home_update(study: Study) -> dict:
     return {"path": path.relative_to(study.root).as_posix(), "sha": store.sha256_text(text)}
 
 
+def refresh_pages(result: dict, study: Study, course_ids: Iterable[str] = (), *,
+                  note_id: str | None = None, all_courses: bool = False) -> dict:
+    """Best-effort refresh after the tool has committed its own changes."""
+    def warn(exc: Exception) -> None:
+        log.exception("课程地图/首页没能自动更新")
+        result.setdefault("warnings", []).append(f"课程地图/首页没能自动更新：{exc}")
+
+    try:
+        # Serialize reading source state and publishing pages across MCP processes.
+        with store.file_lock(study.study_dir / "auto-pages"):
+            try:
+                requested = set(course_ids)
+                for cid in study.course_ids() if requested or note_id is not None or all_courses else ():
+                    course = Course(study, cid)
+                    try:
+                        if all_courses or cid in requested or (
+                            note_id is not None and any(note_id in unit.get("concepts", [])
+                                                       for unit in (course.outline() or {}).get("units", []))
+                        ):
+                            moc_regen(course)
+                    except Exception as exc:
+                        warn(exc)
+            except Exception as exc:
+                warn(exc)
+            try:
+                home_update(study)
+            except Exception as exc:
+                warn(exc)
+    except Exception as exc:
+        warn(exc)
+    return result
+
+
 def log_append(markdown: str, unit: str | None = None) -> dict:
     study, course = context.get_study(), context.get_course()
     clock = paths.now()
@@ -523,16 +565,6 @@ def register(mcp: MCPServer) -> None:
     def find_tool(query: str, kind: str | None = None, limit: int = 20) -> dict:
         """按 id、标题、别名及正文查找笔记；忽略大小写和空白，kind 可筛选种类。"""
         return note_find(query, kind, limit)
-
-    @mcp.tool(name="moc_regen")
-    def moc_tool() -> dict:
-        """更新当前课程的课程地图自动区块，保留区块之外的个人内容。"""
-        return moc_regen(context.get_course())
-
-    @mcp.tool(name="home_update")
-    def home_tool() -> dict:
-        """更新学习首页的主线、书签、今日复习和下一步自动区块。"""
-        return home_update(context.get_study())
 
     @mcp.tool(name="log_append")
     def log_tool(markdown: str, unit: str | None = None) -> dict:

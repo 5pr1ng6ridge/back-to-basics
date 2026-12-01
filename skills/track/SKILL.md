@@ -37,7 +37,7 @@ description: 支线：围绕一个问题或主题的有组织学习，可以没�
    - **站**：先排 **3–5 站**，从学习者已经懂的地方出发，每站约一次 45–90 分钟的学习。每站给 `title`，可以加 `objectives`（「能……」）、`concepts`（概念 id，先用 `concept_status` 沿用已有 id）和 `question`。后面的站粗一点没关系，学到那里再细化。
    - 把起点、目标和站列给学习者看，同意后再建。
 4. `track_create(id, title, goal, stations, origin)`：`id` 用小写字母、数字、连字符，如 `info-compression`。工具会把本次对话切到这条支线，返回站点和书桌地址。起点是碎片时，碎片页会显示这条支线。
-5. `moc_regen`、`home_update`，把书桌地址告诉学习者。
+5. 把书桌地址告诉学习者。
 
 ## 3. 上课
 
@@ -51,7 +51,7 @@ description: 支线：围绕一个问题或主题的有组织学习，可以没�
 
 - 学到一站发现需要补一站、或想往更深处走：`track_update(add=[…])` 在末尾加站。加站前一句话告诉学习者为什么。
 - 中途冒出的、和这条支线目标关系不大的问题：存成碎片（`capture` 带 `course`、`unit`），或在学习者同意时另开一条支线，起点写 `{course: <本支线 id>, unit: <当前站>}`。
-- 学习者想先放一放：`track_update(status="paused")`；目标达成：`track_update(status="done")`。之后 `moc_regen`、`home_update`。
+- 学习者想先放一放：`track_update(status="paused")`；目标达成：`track_update(status="done")`。
 - 找到了适合的课本：`source_ingest` / `source_attach` 挂上，按 `outline` 技能重排，学习者同意后 `track_update(promote=True)`，支线就成了正式课程。
 
 ## 5. 回到课程

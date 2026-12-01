@@ -49,4 +49,4 @@ description: 维护 Obsidian 知识库笔记（概念与定理 / 方法与习题
 
 ## 4. 结尾
 
-`moc_regen` 更新课程地图，`home_update` 更新主页。
+课程地图和首页会自动更新。

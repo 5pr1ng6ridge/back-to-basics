@@ -229,7 +229,10 @@ def upgrade_vault(study: Study) -> dict:
 
 def vault_upgrade() -> dict:
     """备份 .study，升级共享材料库、旧探索课程和暂存问题；冲突保留两份，已完成的升级可重复调用。"""
-    return upgrade_vault(context.get_study())
+    study = context.get_study()
+    result = upgrade_vault(study)
+    # An upgrade can change the viewer URL in every course map.
+    return notes.refresh_pages(result, study, all_courses=result["backup"] is not None)
 
 
 def register(mcp: MCPServer) -> None:

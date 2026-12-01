@@ -33,6 +33,7 @@ RESERVED_IDS = {"library", EXPLORE_ID}
 _lock = threading.Lock()
 _current_root: Path | None = None
 _current_course: str | None = None
+_home_checked_root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -351,8 +352,19 @@ def get_course(course: str | None = None) -> Course:
     return get_study().course(course)
 
 
+def claim_initial_home_refresh(study: Study, *, opened: bool = False) -> bool:
+    """Refresh once at startup and when course_open switches vaults."""
+    global _home_checked_root
+    with _lock:
+        if _home_checked_root is None or (opened and study.root != _home_checked_root):
+            _home_checked_root = study.root
+            return True
+        return False
+
+
 def reset_for_tests() -> None:
-    global _current_root, _current_course
+    global _current_root, _current_course, _home_checked_root
     with _lock:
         _current_root = None
         _current_course = None
+        _home_checked_root = None

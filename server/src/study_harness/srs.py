@@ -8,7 +8,7 @@ from fsrs import Card, Rating, Scheduler
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, paths, schemas, store
+from . import context, notes, paths, schemas, store
 from .context import Study
 
 _STYLES = {"explain": "用自己的话解释", "apply": "做一道小题", "recall": "复述定义/定理"}
@@ -46,8 +46,6 @@ def due_count(study: Study) -> int:
 def due(study: Study, limit: int = 20) -> list[dict]:
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         raise ToolError("limit 须为非负整数；请重新指定复习数量。")
-    from . import notes
-
     result = []
     for key, data, card in _due_cards(study)[:limit]:
         note = notes.get_note(study, data["note"])
@@ -61,8 +59,6 @@ def due(study: Study, limit: int = 20) -> list[dict]:
 
 def srs_add(note: str, types: list[str] | None = None) -> dict:
     study = context.get_study()
-    from . import notes
-
     notes.get_note(study, note)
     types = ["explain"] if types is None else types
     if not isinstance(types, list) or not types or any(not isinstance(t, str) or t not in _STYLES for t in types):
@@ -84,7 +80,7 @@ def srs_add(note: str, types: list[str] | None = None) -> dict:
             added.append(key)
         if added:
             store.write_json(study.srs_json, state)
-    return {"cards": keys, "added": added}
+    return notes.refresh_pages({"cards": keys, "added": added}, study)
 
 
 def srs_due(limit: int = 10) -> dict:
@@ -116,7 +112,8 @@ def srs_review(card: str, rating: int | str) -> dict:
         store.append_jsonl(study.srs_log, {"card": card, "note": data["note"], "type": data["type"],
                                          "at": clock.isoformat(), "rating": int(grade),
                                          "review": review.to_dict(), "due": updated.due.isoformat()})
-    return {"card": card, "rating": int(grade), "due": updated.due.isoformat()}
+    result = {"card": card, "rating": int(grade), "due": updated.due.isoformat()}
+    return notes.refresh_pages(result, study)
 
 
 def register(mcp: MCPServer) -> None:

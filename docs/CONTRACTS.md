@@ -117,7 +117,7 @@ def get_note(study: Study, id: str) -> dict | None   # read-only lookup by front
 | W4 lessons.py | `lesson_save(unit, markdown, keys=None, mode="replace")`, `lesson_get(unit)` |
 | W4 attempts.py | `attempt_record(unit, item, kind, answer, expected=None, hints=0, verdict=None, detail=None)`, `attempts_pending()` |
 | W2 mathcheck.py | `math_check(kind, answer, expected, vars=None, tol=None)`, `math_compute(op, A, b=None)` |
-| W2 notes.py | `note_upsert(kind, id, title, fields=None, sections=None, cites=None, expected_sha=None)`, `note_get(id)`, `note_find(query, kind=None, limit=20)`, `moc_regen()`, `home_update()`, `log_append(markdown, unit=None)` |
+| W2 notes.py | `note_upsert(kind, id, title, fields=None, sections=None, cites=None, expected_sha=None)`, `note_get(id)`, `note_find(query, kind=None, limit=20)`, `log_append(markdown, unit=None)` |
 | W2 srs.py | `srs_add(note, types=["explain"])`, `srs_due(limit=10)`, `srs_review(card, rating)` |
 
 `course_get` returns `{root, course:{id,title,rigor,language,materials}, units:[...get_units], bookmark, due:int, pending:int, invalid:[{file, errors}], viewer:url|None}`.
@@ -243,7 +243,9 @@ Old root paths `/api/course`, `/api/lesson/*`, `/api/attempt`, `/api/events` are
 
 - attempts.py: `def latest_by_item(course, unit) -> dict` (the `items` object above). `attempts_pending(course=None)`: course id optional (default current course).
 - `hooks_cli` session-start shows courses with bookmark details and one `支线「<title>」：<done>/<total> 站` line per track, plus due cards, pending attempts, and the last-used course. It asks the agent to call `course_open(course=...)` before teaching. Prompt-submit previews pending attempts across courses without consuming them and instructs `attempts_pending(course=<id>)`.
-- `home_update(study)` shows progress, bookmark, next ready unit and a continue link for each regular course. The `支线` section shows active tracks first and paused tracks second. Each track line includes its MOC link, station progress, fragment origin link when resolvable, `已搁置` when paused, and a continue link. The section is omitted when there are no active or paused tracks.
+- The learning home page shows progress, bookmark, next ready unit and a continue link for each regular course. The `支线` section shows active tracks first and paused tracks second. Each track line includes its MOC link, station progress, fragment origin link when resolvable, `已搁置` when paused, and a continue link. The section is omitted when there are no active or paused tracks.
+- Successful `course_create`, `outline_save`, `progress_update`, `lesson_save`, `track_create`, `track_update`, and `note_upsert` calls refresh the affected course maps and the learning home page. Note changes affect courses that list or reference the note, including courses whose association was removed. `capture`, `place`, `srs_add`, and `srs_review` refresh the home page. `vault_upgrade` also refreshes the home page and can refresh maps with affected viewer links or course metadata.
+- The first successful `course_get`, `course_open`, or `course_list` in an MCP process refreshes the home page for the current review schedule. `course_open` also refreshes the home page when switching vaults. Regeneration writes a page only when its text changes. A regeneration failure is logged to stderr and appended to the tool result's `warnings` as `课程地图/首页没能自动更新：<reason>`. The tool's primary changes still succeed.
 - `note_upsert(..., cites=None, cites_mode="merge")` attaches notes to the current course or track and validates `fields.source_fragment`. `merge` combines cites in stable order, and `replace` replaces them. The `出处` section is regenerated. Cites can use any library material. For concept-like notes, optional `记号与材料对照` appears before `相关链接`.
 - `scripts/serve_viewer.py <vault>`: vault-level viewer (no course argument needed).
 

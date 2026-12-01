@@ -639,13 +639,13 @@ def capture(text: str, source: str = "chat", course: str | None = None, unit: st
             find_unit(selected, unit)
             origin["unit"] = unit
     result = capture_fragment(study, text, source, origin=origin)
-    return {**result, "url": _url(study, result["id"])}
+    return notes.refresh_pages({**result, "url": _url(study, result["id"])}, study)
 
 
 def place(id: str, title: str, domain: str, links: list[dict] | None, draft: str, question: str) -> dict:
     study = context.get_study()
     result = place_fragment(study, id, title, domain, links, draft, question)
-    return {**result, "url": _url(study, id)}
+    return notes.refresh_pages({**result, "url": _url(study, id)}, study)
 
 
 def nodes(query: str | None = None, status: str | None = None, limit: int = 200) -> dict:
