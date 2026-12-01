@@ -102,8 +102,6 @@ async def main(pdf: Path, vault: Path) -> None:
                                   "warmup-scale": {"kind": "vector", "expected": ["-2", "-2"]}})
         await call("progress_update", unit="u1.1", anchor="1 热身：把两个分量分别算清楚", step="warmup",
                    note="开课入口已准备，尚未作答；大纲为可调整草案，不代表已掌握任何单元。")
-        await call("moc_regen")
-        await call("home_update")
         lines = ["# 线性代数导论：课程大纲草案", "", "前两章按节细化，后十章先按章保留位置。先沿课本顺序推进，前置关系用于导航；可以根据已有基础调整。下表均为印刷页码。", "", "| 单元 | 内容 | 页码 |", "|---|---|---|"]
         lines += [f"| {u['id']} | {u['title']} | {u['pages']['printed'][0]}–{u['pages']['printed'][1]} |" for u in outline["units"]]
         lines += ["", "第一步是 §1.1 热身。课程尚无作答、学习评分、复习卡片或代写的个人理解。教材按需转写；OCR 文字层可用于定位，公式需要对照页面核实。", ""]

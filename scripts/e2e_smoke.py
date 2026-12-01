@@ -29,10 +29,10 @@ vault_init course_create course_open course_get outline_get outline_save progres
 source_ingest source_set_labels source_toc page_resolve page_image
 page_text transcript_save transcript_status text_search
 lesson_save lesson_get attempt_record attempts_pending
-math_check math_compute note_upsert note_get note_find moc_regen home_update log_append
+math_check math_compute note_upsert note_get note_find log_append
 srs_add srs_due srs_review
 vault_upgrade source_attach source_list course_list material_map_get material_map_save
-outline_coverage concept_status topic_create question_add question_list question_close
+outline_coverage concept_status track_create track_update capture place nodes figure_save
 """
 results: list[tuple[bool, str]] = []
 
@@ -276,9 +276,9 @@ async def main(pdf: Path, vault: Path, keep: bool) -> None:
             err, d, _ = await call(s, "srs_review", card=cards[0]["card"] if "card" in cards[0] else cards[0]["id"], rating="good")
             check(not err, "srs_review good", d)
 
-        for name, args in (("moc_regen", {}), ("home_update", {}), ("log_append", {"markdown": "**学了什么**：e2e", "unit": "u1.1"})):
-            err, d, _ = await call(s, name, **args)
-            check(not err, name, d if err else "")
+        # Course maps and the home page refresh themselves after progress and note changes.
+        err, d, _ = await call(s, "log_append", markdown="**学了什么**：e2e", unit="u1.1")
+        check(not err, "log_append", d if err else "")
         home = (vault / "学习首页.md").read_text(encoding="utf-8")
         check("u1.1" in home and "<!-- study:home:start -->" in home, "home shows bookmark")
         check(any((vault / "课程路线").rglob("MOC.md")), "MOC written")
