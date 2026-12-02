@@ -45,7 +45,7 @@ description: 维护 Obsidian 知识库笔记（概念与定理 / 方法与习题
 
 ## 3. 衍生与拓展
 
-学习者问出超出本节的问题，或者你看到一个有价值的联系（例如"消元 ↔ 高斯消去在数值计算中的稳定性"）：将已展开的结论整理成 `connection` 笔记，`fields.origin` 写 `my-question`（学习者提出）或 `ai-suggested`。
+对话里讲清楚的结论不要只留在对话里。学习者问出超出本节的问题，或者你看到一个有价值的联系（例如"消元 ↔ 高斯消去在数值计算中的稳定性"）：将已展开的结论整理成 `connection` 笔记，`fields.origin` 写 `my-question`（学习者提出）或 `ai-suggested`。
 
 ## 4. 笔记里的图
 

@@ -245,3 +245,15 @@ body.resizing{cursor:col-resize;user-select:none}
 .figure-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px}.figure-tools button{font-size:.75rem;padding:.15em .7em}
 .mermaid-figure{margin:24px 0;overflow-x:auto;text-align:center}.mermaid-figure svg{max-width:100%;height:auto;min-width:var(--mermaid-min,0)}.mermaid-pending{color:var(--muted);opacity:.6}
 .lesson img,.node-body img{max-width:100%;height:auto;display:block;margin:18px auto}
+.callout{margin:1.6em 0;padding:12px 18px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:6px;background:var(--surface);color:var(--ink);font-size:.95em}
+.callout-accent{border-left-color:var(--accent)}.callout-warning{border-left-color:var(--warning)}.callout-error{border-left-color:var(--error)}.callout-success{border-left-color:var(--success)}
+.callout>:last-child{margin-bottom:.2em}.callout>.callout-title+*{margin-top:.6em}
+.callout-title{display:flex;align-items:baseline;gap:10px;margin:0;font-family:"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;font-weight:600;font-size:.88em;line-height:1.6}
+.callout-title::before{content:attr(data-label);flex:none;font-weight:500;font-size:.85em;padding:0 7px;border-radius:3px;background:var(--sunk);color:var(--muted)}
+.callout-accent>.callout-title::before{background:var(--accent-wash);color:var(--accent)}.callout-warning>.callout-title::before{background:var(--warning-wash);color:var(--warning)}
+.callout-error>.callout-title::before{color:var(--error)}.callout-success>.callout-title::before{color:var(--success)}
+details.callout>summary{cursor:pointer;list-style:none}details.callout>summary::-webkit-details-marker{display:none}
+details.callout>summary::after{content:"";flex:none;margin-left:auto;align-self:center;width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s var(--ease)}
+details.callout[open]>summary::after{transform:rotate(45deg)}details.callout:not([open]){padding-bottom:12px}
+@media(prefers-reduced-motion:reduce){details.callout>summary::after{transition:none}}
+@media print{details.callout>summary::after{display:none}}

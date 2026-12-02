@@ -35,7 +35,8 @@ export interface Figure extends Base { title?:string; caption?:string; x:[number
 export interface WidgetMap { lincomb2d:Lincomb; rowreduce:Rowreduce; predict:Predict; quiz:Quiz; figure:Figure }
 export type WidgetType = keyof WidgetMap;
 
-export interface AttemptEntry extends Verdict { answer:unknown; at:string; count:number; reviewed:boolean }
+// from_chat: the answer shown came from the tutor chat (recorded with attempt_record), not from this page.
+export interface AttemptEntry extends Verdict { answer:unknown; at:string; count:number; reviewed:boolean; from_chat?:boolean }
 export interface Attempts {items:Record<string,AttemptEntry>}
 export interface Material {id:string;title:string;short?:string;page_count?:number}
 export interface MaterialPages {sid:string;title:string;short?:string;page_count:number;printed:(string|number|null)[];sizes:[number,number][]}

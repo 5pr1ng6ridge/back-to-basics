@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import { headingId, nodeHref, parseCite, parseNodeLink, urlTransform } from '../lib/markdown';
 import { Widget } from '../widgets/Widget';
 import { Mermaid } from './Mermaid';
+import { remarkCallouts } from '../lib/callouts';
 interface MdNode { type?:string; value?:string; children?:MdNode[]; data?:{hProperties?:Record<string,string>} }
 function plain(node:MdNode):string {return node.value??node.children?.map(plain).join('')??'';}
 function headingIds() {return (tree:MdNode) => {
@@ -39,7 +40,7 @@ const components:Components={
 // Chat replies: same links and math, but no heading anchors or interactive widgets (those belong to lessons).
 const chatComponents:Components={a:CiteLink};
 export function Markdown({text,chat=false}:{text:string;chat?:boolean}) {
-  return <ReactMarkdown remarkPlugins={chat?[remarkGfm,remarkMath]:[remarkGfm,remarkMath,headingIds]} rehypePlugins={[[rehypeKatex,{strict:'ignore'}]]} urlTransform={urlTransform} components={chat?chatComponents:components}>{text}</ReactMarkdown>;
+  return <ReactMarkdown remarkPlugins={chat?[remarkGfm,remarkMath,remarkCallouts]:[remarkGfm,remarkMath,headingIds,remarkCallouts]} rehypePlugins={[[rehypeKatex,{strict:'ignore'}]]} urlTransform={urlTransform} components={chat?chatComponents:components}>{text}</ReactMarkdown>;
 }
 // One line of Markdown + math without a wrapping paragraph (widget titles).
 export function InlineMarkdown({text}:{text:string}) {
