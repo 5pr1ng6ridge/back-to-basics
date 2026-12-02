@@ -94,9 +94,37 @@ def test_unresolved_expression_pending_from_keys_and_chat(course):
     assert row['verdict'] == 'pending'
     assert row['checker'] == 'sympy'
     assert row['detail'] == grade['detail']
-    assert schemas.validate_state('attempt', row) == []
+    assert schemas.validate_state('attempt', store.read_jsonl(course.attempts_jsonl)[0]) == []
     assert attempts._grade('expr', '(x+1)^2', 'x^2+2x+1')['verdict'] == 'correct'
     assert attempts._grade('expr', 'sqrt(x^2)', 'x')['verdict'] == 'incorrect'
+
+
+def test_attempt_record_warns_when_lesson_is_missing(course):
+    row = attempts.attempt_record('u1', 'q', 'text', '我的答案')
+    assert len(row['warnings']) == 1
+    assert '单元 u1 还没有讲义' in row['warnings'][0]
+    assert '不会显示在讲义里' in row['warnings'][0]
+    assert store.read_jsonl(course.attempts_jsonl) == [{key: value for key, value in row.items() if key != 'warnings'}]
+
+
+def test_attempt_record_warns_when_widget_is_missing(course):
+    store.atomic_write_text(course.lesson_md('u1'), '## 热身\n\n题目没有写成组件。')
+    row = attempts.attempt_record('u1', 'u1/q', 'text', '我的答案')
+    assert row['item'] == 'u1/q'
+    assert row['warnings'] == [
+        '讲义里没有 id 为 q 的题目组件：作答已记下，但不会显示在讲义里。'
+        '要让它留在讲义里，先用 lesson_save(mode="section") 把这道题写成组件，再用同一个 id 记录。',
+    ]
+    assert store.read_jsonl(course.attempts_jsonl) == [{key: value for key, value in row.items() if key != 'warnings'}]
+
+
+@pytest.mark.parametrize('item', ['q', 'u1/q'])
+def test_attempt_record_does_not_warn_for_lesson_widget(course, item):
+    store.atomic_write_text(course.lesson_md('u1'), '```widget:quiz\n{"v":1,"id":"q","prompt":"为什么？","kind":"text"}\n```')
+    row = attempts.attempt_record('u1', item, 'text', '我的答案')
+    assert row['item'] == 'u1/q'
+    assert 'warnings' not in row
+    assert store.read_jsonl(course.attempts_jsonl) == [row]
 
 
 def test_pending_enrichment(course):
@@ -140,13 +168,16 @@ def test_latest_by_item_restores_viewer_answer_with_chat_review(course, monkeypa
                     via='viewer', verdict='pending', checker='none')
     items = attempts.latest_by_item(course, 'u1')
     assert items['q1'] == {'answer': 'second', 'verdict': 'correct', 'detail': '已审阅',
-                           'at': reviewed['at'], 'count': 2, 'reviewed': True}
-    assert items['only-chat']['answer'] == 'chat answer'
-    assert items['only-chat']['count'] == 0 and items['only-chat']['reviewed']
+                           'at': reviewed['at'], 'count': 2, 'reviewed': True, 'from_chat': False}
+    assert items['only-chat'] == {'answer': 'chat answer', 'verdict': 'partial', 'detail': None,
+                                  'at': reviewed['at'], 'count': 0, 'reviewed': True, 'from_chat': True}
     assert attempts.pending_count(course) == 3
     submit('q1', 'third')
-    assert attempts.latest_by_item(course, 'u1')['q1'] == {
-        'answer': 'third', 'verdict': 'pending', 'detail': None, 'at': reviewed['at'], 'count': 3, 'reviewed': False}
+    submit('only-chat', '', via='viewer')
+    items = attempts.latest_by_item(course, 'u1')
+    assert items['q1'] == {'answer': 'third', 'verdict': 'pending', 'detail': None,
+                           'at': reviewed['at'], 'count': 3, 'reviewed': False, 'from_chat': False}
+    assert items['only-chat']['answer'] == '' and not items['only-chat']['from_chat']
     assert attempts.latest_by_item(course, 'absent') == {}
 
 

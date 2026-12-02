@@ -246,6 +246,8 @@ def test_attempts_endpoint_never_reads_keys(prepared, monkeypatch):
                     verdict='pending', checker='none', via='viewer')
     attempts.record(prepared, unit='u1', item='q', kind='text', answer={'viewer': 'wrong', 'chat': 'review'},
                     verdict='partial', checker='agent', via='chat', detail='补充依据')
+    attempts.record(prepared, unit='u1', item='chat-only', kind='text', answer='聊天作答',
+                    verdict='correct', checker='agent', via='chat')
     original = store.read_json
 
     def read(path, *args, **kwargs):
@@ -255,9 +257,12 @@ def test_attempts_endpoint_never_reads_keys(prepared, monkeypatch):
     monkeypatch.setattr(store, 'read_json', read)
     with TestClient(viewer_http.create_app(prepared.study)) as client:
         response = client.get('/c/demo/api/attempts/u1')
-        assert response.json()['items']['q'] == {
-            'answer': 'learner', 'verdict': 'partial', 'detail': '补充依据',
-            'at': paths.now_iso(), 'count': 1, 'reviewed': True}
+        assert response.json()['items'] == {
+            'q': {'answer': 'learner', 'verdict': 'partial', 'detail': '补充依据',
+                  'at': paths.now_iso(), 'count': 1, 'reviewed': True, 'from_chat': False},
+            'chat-only': {'answer': '聊天作答', 'verdict': 'correct', 'detail': None,
+                          'at': paths.now_iso(), 'count': 0, 'reviewed': True, 'from_chat': True},
+        }
         assert '123456789' not in response.text
         assert client.get('/c/demo/api/attempts/u2').json() == {'items': {}}
         assert client.get('/c/demo/api/attempts/missing').status_code == 404

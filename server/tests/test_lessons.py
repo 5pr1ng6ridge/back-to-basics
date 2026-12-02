@@ -26,11 +26,107 @@ def test_replace_append_and_merge(prepared):
     assert result['ok']
     saved = lessons.lesson_get('u1')
     assert saved['md'] == widget() + '\n\n' + widget('q2')
+    assert saved['sections'] == []
     assert set(saved['keys']['items']) == {'q1', 'q2'}
     assert saved['mtime'] > 0
     result = lessons.lesson_save('u1', '替换后的正文')
     assert result['ok'] and len(result['warnings']) == 2
     assert store.read_text(prepared.lesson_md('u1')) == '替换后的正文'
+
+
+def test_replace_middle_section_renames_and_preserves_neighbors(prepared):
+    first = '# 消元\n\n## 1 热身  \n\n第一步  '
+    middle = '## 2 直觉\n\n### 从例子出发\n\n```markdown\n# 示例\n## 3 小结\n```\n\n旧正文'
+    last = '## 3 小结\n\n第三步\n'
+    original = first + '\n \t\n\n' + middle + '\n\n' + last
+    assert lessons.lesson_save('u1', original)['ok']
+    assert lessons.lesson_get('u1')['sections'] == ['1 热身', '2 直觉', '3 小结']
+
+    replacement = '## 2 消元的直觉\n\n新正文  '
+    result = lessons.lesson_save('u1', replacement + '\n\n \n', mode='section', section='  ## 2 直觉  ')
+    assert result['ok']
+    saved = lessons.lesson_get('u1')
+    assert saved['md'] == '\n\n'.join((first, replacement, last))
+    assert result['chars'] == len(saved['md'])
+    assert saved['sections'] == ['1 热身', '2 消元的直觉', '3 小结']
+
+
+def test_replace_last_section(prepared):
+    original = '# 消元\n\n## 1 热身\n\n## 2 直觉\n\n旧正文'
+    assert lessons.lesson_save('u1', original)['ok']
+    replacement = '## 2 直觉\n\n新正文\n'
+    assert lessons.lesson_save('u1', replacement, mode='section', section='2 直觉')['ok']
+    assert lessons.lesson_get('u1')['md'] == '# 消元\n\n## 1 热身\n\n' + replacement
+
+
+def test_section_inserts_next_section_and_merges_keys(prepared):
+    first = '# 消元\n\n## 1 热身\n\n' + widget('q1')
+    last = '# 附录\n\n## 3 小结\n\n总结'
+    first_key = {'kind': 'numeric', 'expected': '2'}
+    new_key = {'kind': 'numeric', 'expected': '3'}
+    assert lessons.lesson_save('u1', first + '\n\n' + last, {'q1': first_key})['ok']
+    replacement = '## 1 热身\n\n' + widget('q1') + '\n\n## 2 自测\n\n' + widget('q2')
+    result = lessons.lesson_save('u1', replacement, {'q2': new_key}, mode='section', section='1 热身')
+    assert result['ok'] and result['warnings'] == []
+    saved = lessons.lesson_get('u1')
+    assert saved['md'] == '\n\n'.join(('# 消元', replacement, last))
+    assert saved['sections'] == ['1 热身', '2 自测', '3 小结']
+    assert saved['keys']['items'] == {'q1': first_key, 'q2': new_key}
+
+
+def test_section_requires_existing_lesson(prepared):
+    with pytest.raises(ToolError, match='还没有课件'):
+        lessons.lesson_save('u1', '## 热身', mode='section', section='热身')
+    assert not prepared.lesson_md('u1').exists()
+    assert not prepared.lesson_keys('u1').exists()
+
+
+@pytest.mark.parametrize('section, markdown, message', [
+    (None, '## 热身', 'section.*小节标题'),
+    ('  ##  ', '## 热身', 'section.*小节标题'),
+    ('不存在', '## 热身', '找不到小节.*热身.*直觉.*重复'),
+    ('重复', '## 热身', '重复.*出现多次'),
+    ('热身', '新正文', 'markdown 必须以 ##'),
+    ('热身', '# 一级标题', 'markdown 必须以 ##'),
+    ('热身', '### 三级标题', 'markdown 必须以 ##'),
+    ('热身', '\n## 热身', 'markdown 必须以 ##'),
+])
+def test_section_errors_leave_lesson_unchanged(prepared, section, markdown, message):
+    original = '# 消元\n\n## 热身\n\n## 直觉\n\n## 重复\n\n## 重复'
+    assert lessons.lesson_save('u1', original)['ok']
+    keys = store.read_text(prepared.lesson_keys('u1'))
+    with pytest.raises(ToolError, match=message):
+        lessons.lesson_save('u1', markdown, mode='section', section=section)
+    assert store.read_text(prepared.lesson_md('u1')) == original
+    assert store.read_text(prepared.lesson_keys('u1')) == keys
+
+
+def test_section_lint_error_does_not_write_lesson_or_keys(prepared):
+    original = '## 热身\n\n' + widget()
+    assert lessons.lesson_save('u1', original, {'q1': {'kind': 'numeric', 'expected': '2'}})['ok']
+    keys = store.read_text(prepared.lesson_keys('u1'))
+    result = lessons.lesson_save('u1', '## 热身\n\n' r'正文\(x\)',
+                                 {'q1': {'kind': 'numeric', 'expected': '3'}}, mode='section', section='热身')
+    assert not result['ok'] and any('数学定界符' in error for error in result['errors'])
+    assert store.read_text(prepared.lesson_md('u1')) == original
+    assert store.read_text(prepared.lesson_keys('u1')) == keys
+
+
+def test_lesson_saves_callout_with_math_and_widget(prepared):
+    md = (
+        '# 熵\n\n## 1 直觉\n\n'
+        '> [!extend]- 拓展：熵 $H(p)$ 的名字\n'
+        r'> 正文，含 $H(p)=-\sum p\log_2 p$。' '\n'
+        '>\n'
+        '> ```widget:quiz\n'
+        '> {"v":1,"id":"x1","prompt":"怎么理解熵？","kind":"text"}\n'
+        '> ```\n'
+    )
+    result = lessons.lesson_save('u1', md)
+    assert result['ok'] and result['errors'] == []
+    assert lint.extract_widgets(lessons.lesson_get('u1')['md']) == [
+        ('quiz', {'v': 1, 'id': 'x1', 'prompt': '怎么理解熵？', 'kind': 'text'}, None, 8),
+    ]
 
 
 def test_no_writes_on_validation_failure(prepared):
@@ -55,7 +151,7 @@ def test_text_quiz_no_key_and_bad_unit(prepared):
         lessons.lesson_save('u404', '正文')
     with pytest.raises(ToolError):
         lessons.lesson_get('u404')
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match='replace.*append.*section'):
         lessons.lesson_save('u1', '正文', mode='other')
 
 

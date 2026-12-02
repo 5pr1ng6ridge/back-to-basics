@@ -114,7 +114,7 @@ def get_note(study: Study, id: str) -> dict | None   # read-only lookup by front
 | W1 course.py | `vault_init(root)`, `course_create(id, title, rigor="undergrad", language="zh")`, `course_open(root=None, course=None)`, `course_get(course=None)`, `outline_get()`, `outline_save(yaml_text)`, `progress_update(unit, state=None, anchor=None, step=None, note=None)` |
 | W1 pages.py | `source_ingest(sid, pdf_path, title=None, short=None)`, `source_set_labels(sid, ranges)`, `source_toc(sid, max_level=None)`, `page_resolve(sid, printed=None, pdf=None)`, `page_image(sid, printed=None, pdf=None, count=1, inline=False)` |
 | W1 transcripts.py | `page_text(sid, printed=None, pdf=None, count=1, layer="best")`, `transcript_save(sid, pdf, markdown, model)`, `transcript_status(sid, printed_from, printed_to)`, `text_search(query, sid=None, regex=False, limit=20)` |
-| W4 lessons.py | `lesson_save(unit, markdown, keys=None, mode="replace")`, `lesson_get(unit)` |
+| W4 lessons.py | `lesson_save(unit, markdown, keys=None, mode="replace", section=None)` supports `replace`, `append`, and `section`. `lesson_get(unit)` includes `sections`. |
 | W4 attempts.py | `attempt_record(unit, item, kind, answer, expected=None, hints=0, verdict=None, detail=None)`, `attempts_pending()` |
 | W2 mathcheck.py | `math_check(kind, answer, expected, vars=None, tol=None)`, `math_compute(op, A, b=None)` |
 | W2 notes.py | `note_upsert(kind, id, title, fields=None, sections=None, cites=None, expected_sha=None)`, `note_get(id)`, `note_find(query, kind=None, limit=20)`, `log_append(markdown, unit=None)` |
@@ -134,7 +134,8 @@ def get_note(study: Study, id: str) -> dict | None   # read-only lookup by front
   ````
   Widget `id`s are unique within a lesson. A `quiz` (non-text) or graded `predict` needs `keys.items[id]`; missing key = lint **error** for quiz, fine for predict.
 - Headings: `## ` steps. A bookmark `anchor` is the exact heading text (without `#`s); the viewer scrolls to the heading whose text equals it.
-- `lesson_save(mode="append")` appends a new section to the existing lesson (and merges keys); the combined lesson is validated; on errors nothing is written.
+- `lesson_save(mode="append")` appends Markdown to the lesson. `lesson_save(mode="section", section=...)` replaces a named `##` section in an existing lesson. Pass the heading text with optional leading `#`s. The section runs through the line before the next `#` or `##` heading outside fenced code, or through the end of the lesson. Start the replacement with a `##` heading and include additional `##` headings to insert sections after it. Both modes merge keys and validate the combined lesson before writing. `lesson_get(unit)` returns the ordered `##` heading texts outside fenced code in `sections`.
+- `attempt_record` takes the lesson widget ID as `item`. It still records the answer when the lesson or widget is missing, and returns a `warnings` list explaining that the answer will not appear in the lesson. The warning is only in the response.
 
 ## Viewer HTTP API (W4 implements in Python, W3 consumes)
 
@@ -235,7 +236,7 @@ HTTP (JSON):
 | `GET /api/page/{sid}/{pdf}.png`, `/api/resolve/{sid}/{printed}`, `/api/printed/{sid}/{pdf}` and the same under `/c/{course}/api/...` | as v0.1, any library material |
 | `GET /c/{course}/api/course` | `{course, units, bookmark}`. `course` contains `{id,title,kind,rigor,materials}`, with attached materials only. A track adds `{goal,status,origin}`. |
 | `GET /c/{course}/api/lesson/{unit}` | as v0.1 |
-| `GET /c/{course}/api/attempts/{unit}` | `{"items":{"<local id>":{"answer":<latest viewer answer, else latest answer>,"verdict","detail":str|null,"at":<latest record at>,"count":<number of viewer submissions>,"reviewed":bool (latest record via chat)}}}`. Never reads keys. |
+| `GET /c/{course}/api/attempts/{unit}` | `{"items":{"<local id>":{"answer":<latest viewer answer, else latest answer>,"verdict","detail":str|null,"at":<latest record at>,"count":<number of viewer submissions>,"reviewed":bool (latest record via chat),"from_chat":bool (displayed answer from chat because there is no viewer answer)}}}`. Never reads keys. |
 | `POST /c/{course}/api/attempt` | as v0.1 |
 | `GET /c/{course}/api/events` | SSE `lesson {unit,mtime}`, `progress {bookmark,units}`, `attempts {units:[id]}` (attempts.jsonl grew; units of the new rows), `ping` |
 

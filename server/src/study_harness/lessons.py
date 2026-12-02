@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
+
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import context, lint, notes, schemas, store
@@ -15,17 +18,75 @@ def _compatible(widget_type: str, widget: dict, key_kind: str) -> bool:
     return widget_type == "lincomb2d" and key_kind == "vector"
 
 
-def lesson_save(unit: str, markdown: str, keys: dict | None = None, mode: str = "replace") -> dict:
-    """保存单元课件；replace 替换正文，append 追加正文，keys 按组件 id 合并；校验失败不写入。"""
+_HEADING = re.compile(r"(?:^|(?<=\r))(#{1,2}) ([^\r\n]*)", re.MULTILINE)
+_NEWLINE = re.compile(r"\r\n?|\n")
+
+
+def _headings(md: str) -> Iterator[tuple[int, str, str]]:
+    """返回代码围栏外的一、二级标题的位置、级别和原文。"""
+    fences = iter(lint._fences(md))
+    fence = next(fences, None)
+    for heading in _HEADING.finditer(md):
+        start = heading.start()
+        while fence is not None and fence.end <= start:
+            fence = next(fences, None)
+        if fence is None or start < fence.start:
+            yield start, heading[1], heading[2].strip()
+
+
+def _trim_section_end(md: str) -> str:
+    # Keep trailing spaces on the last content line, which can encode a Markdown line break.
+    newline = _NEWLINE.search(md, len(md.rstrip(" \t\r\n")))
+    return md[:newline.start()] if newline else md
+
+
+def _replace_section(existing: str, markdown: str, section: str) -> str:
+    headings = list(_headings(existing))
+    matches = [i for i, (_, level, title) in enumerate(headings) if level == "##" and title == section]
+    if not matches:
+        available = "、".join(title for _, level, title in headings if level == "##") or "无"
+        raise ToolError(f"找不到小节 {section!r}。现有 ## 标题：{available}。")
+    if len(matches) > 1:
+        raise ToolError(f"小节标题 {section!r} 出现多次，无法确定要替换的小节。")
+    if not markdown.startswith("## "):
+        raise ToolError("markdown 必须以 ## 小节标题开头。")
+
+    index = matches[0]
+    start = headings[index][0]
+    end = headings[index + 1][0] if index + 1 < len(headings) else len(existing)
+    newline = _NEWLINE.search(existing)
+    gap = (newline[0] if newline else "\n") * 2
+    if end < len(existing):
+        markdown = _trim_section_end(markdown) + gap + existing[end:]
+    before = existing[:start]
+    if before.strip():
+        before = _trim_section_end(before) + gap
+    return before + markdown
+
+
+def lesson_save(unit: str, markdown: str, keys: dict | None = None, mode: str = "replace",
+                section: str | None = None) -> dict:
+    """保存单元课件。replace 替换正文，append 追加正文，section 改写或在其后插入某个 `##` 小节。keys 按组件 id 合并。"""
     course = context.get_course()
     lint._unit(course, unit)
-    if mode not in {"replace", "append"}:
-        raise ToolError("mode 只能是 replace 或 append。")
-    with store.file_lock(course.lesson_md(unit)):
+    if mode not in {"replace", "append", "section"}:
+        raise ToolError("mode 只能是 replace、append 或 section。")
+    if mode == "section":
+        section_title = (section or "").strip().lstrip("#").strip()
+        if not section_title:
+            raise ToolError("section 模式需要指定现有的 ## 小节标题。")
+    path = course.lesson_md(unit)
+    with store.file_lock(path):
         md = markdown
         if mode == "append":
-            existing = store.read_text(course.lesson_md(unit), "")
+            existing = store.read_text(path, "")
             md = existing + "\n\n" + markdown if existing else markdown
+        elif mode == "section":
+            try:
+                existing = store.read_text(path)
+            except FileNotFoundError:
+                raise ToolError(f"单元 {unit!r} 还没有课件，请先调用 lesson_save。") from None
+            md = _replace_section(existing, markdown, section_title)
         result = lint.lint_markdown(course, md, unit=unit)
         errors, warnings = result["errors"], result["warnings"]
         key_doc = store.read_json(course.lesson_keys(unit), {"v": 1, "unit": unit, "items": {}})
@@ -59,7 +120,7 @@ def lesson_save(unit: str, markdown: str, keys: dict | None = None, mode: str = 
                     errors.append(f"L{line}: 答案键 {wid!r} 的 kind 与组件类型不兼容。")
         if errors:
             return {"ok": False, "errors": errors, "warnings": warnings}
-        store.atomic_write_text(course.lesson_md(unit), md)
+        store.atomic_write_text(path, md)
         store.write_json(course.lesson_keys(unit), key_doc)
     try:
         from . import course as course_module
@@ -82,15 +143,17 @@ def lesson_save(unit: str, markdown: str, keys: dict | None = None, mode: str = 
 
 
 def lesson_get(unit: str) -> dict:
-    """读取单元课件、答案键、阅读器地址和修改时间；答案键仅供代理使用。"""
+    """读取单元课件、小节标题、答案键、阅读器地址和修改时间。答案键仅供代理使用。"""
     course = context.get_course()
     lint._unit(course, unit)
     path = course.lesson_md(unit)
     if not path.is_file():
         raise ToolError(f"单元 {unit!r} 还没有课件，请先调用 lesson_save。")
     from . import viewer_http
+    md = store.read_text(path)
     res = {
-        "md": store.read_text(path),
+        "md": md,
+        "sections": [title for _, level, title in _headings(md) if level == "##"],
         "keys": store.read_json(course.lesson_keys(unit), {"v": 1, "unit": unit, "items": {}}),
         "url": viewer_http.viewer_url(course, unit),
         "mtime": path.stat().st_mtime,

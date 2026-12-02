@@ -56,7 +56,7 @@ def pending_count(course) -> int:
 
 
 def latest_by_item(course, unit: str) -> dict:
-    """按题目恢复最近的浏览器答案，并采用最新记录的判定（含聊天审阅）。"""
+    """按题目恢复最近的浏览器答案，缺少时采用聊天答案，判定取自最新记录。"""
     items = {}
     viewer_answers = {}
     prefix = unit + "/"
@@ -66,13 +66,15 @@ def latest_by_item(course, unit: str) -> dict:
         item = row["item"].removeprefix(prefix)
         previous = items.get(item, {})
         via_viewer = row.get("via") == "viewer"
+        via_chat = row.get("via") == "chat"
         if via_viewer:
             viewer_answers[item] = row.get("answer")
         items[item] = {
             "answer": viewer_answers[item] if item in viewer_answers else row.get("answer"),
             "verdict": row["verdict"], "detail": row.get("detail"), "at": row["at"],
             "count": previous.get("count", 0) + int(via_viewer),
-            "reviewed": row.get("via") == "chat",
+            "reviewed": via_chat,
+            "from_chat": via_chat and item not in viewer_answers,
         }
     return items
 
@@ -109,7 +111,10 @@ def grade_with_keys(course, unit: str, item_local_id: str, kind: str, answer) ->
 
 def attempt_record(unit: str, item: str, kind: str, answer: Any, expected: Any = None,
                    hints: int = 0, verdict: str | None = None, detail: str | None = None) -> dict:
-    """记录聊天作答；优先使用导师 verdict，其次 expected、答案键，文本与证明留给导师审阅。"""
+    """记录聊天作答。item 用讲义里题目组件的 id，作答和判定会显示在讲义那道题下面。
+
+    优先使用导师 verdict，其次 expected、答案键，文本与证明留给导师审阅。
+    """
     course = context.get_course()
     local_id = item.removeprefix(unit + "/")
     if verdict is not None:
@@ -120,8 +125,20 @@ def attempt_record(unit: str, item: str, kind: str, answer: Any, expected: Any =
         grade = grade_with_keys(course, unit, local_id, kind, answer)
     if detail is not None:
         grade["detail"] = detail
-    return record(course, unit=unit, item=local_id, kind=kind, answer=answer,
-                  hints=hints, via="chat", **grade)
+    row = record(course, unit=unit, item=local_id, kind=kind, answer=answer,
+                 hints=hints, via="chat", **grade)
+    try:
+        md = store.read_text(course.lesson_md(unit))
+    except FileNotFoundError:
+        warning = (f"单元 {unit} 还没有讲义：作答已记下，但不会显示在讲义里。"
+                   f"要让它留在讲义里，先用 lesson_save 写入 id 为 {local_id} 的题目组件，再用同一个 id 记录。")
+    else:
+        from . import lint
+        if any(obj and obj.get("id") == local_id for _, obj, _, _ in lint.extract_widgets(md)):
+            return row
+        warning = (f"讲义里没有 id 为 {local_id} 的题目组件：作答已记下，但不会显示在讲义里。"
+                   '要让它留在讲义里，先用 lesson_save(mode="section") 把这道题写成组件，再用同一个 id 记录。')
+    return {**row, "warnings": [warning]}
 
 
 def attempts_pending(course: str | None = None) -> dict:
