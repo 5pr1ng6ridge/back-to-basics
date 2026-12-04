@@ -218,11 +218,12 @@ def _whole_lines(text: str, limit: int) -> str:
     return text[:max(0, text.rfind("\n", 0, limit + 1))]
 
 
-def _session_start_text(root: Path, status: str) -> str:
+def _session_start_text(root: Path, status: str, source: str | None = None) -> str:
     if len(status) > _START_LIMIT:
         notice = "其余课程状态可用 course_list() 查看。"
         status = _whole_lines(status, _START_LIMIT - len(notice) - 1) + "\n" + notice
-    prompt = "" if os.environ.get("STUDY_DESK_CHAT") == "1" else _teaching_prompt(root)
+    # 侧边栏随消息附上守则；只有对话中途被压缩时，那一份可能已经丢了。
+    prompt = "" if os.environ.get("STUDY_DESK_CHAT") == "1" and source != "compact" else _teaching_prompt(root)
     if not prompt:
         return status
     budget = _START_LIMIT - len(status) - 2
@@ -250,7 +251,7 @@ def handle(event: str, data: dict) -> dict | None:
         parts = [f"上次使用课程：{last or '无'}。",
                  "请先向学习者确认本次对话继续哪门课程，并调用 course_open(course=...) 选择，再用 course_get() 读取状态后教学。",
                  *_status(study, courses), *_sync_notices(study, repeat=True)]
-        return _context("SessionStart", _session_start_text(root, "\n".join(parts)))
+        return _context("SessionStart", _session_start_text(root, "\n".join(parts), data.get("source")))
     if event == "prompt-submit":
         text = _pending(courses, [*_seed_notice(study), *_sync_notices(study)])
         return _context("UserPromptSubmit", text) if text else None

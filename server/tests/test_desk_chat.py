@@ -2,9 +2,7 @@
 
 import json
 import sys
-import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -74,45 +72,21 @@ def test_send_streams_reply_and_keeps_one_process(vault, fake):
     chat.close()
 
 
-def test_main_prompt_change_resumes_same_session(vault, fake, monkeypatch):
+def test_main_prompt_sent_once_and_again_after_each_change(vault, fake):
     chat = make(vault)
+    default = teaching.main_prompt(vault.root)
     try:
-        chat.send("第一句")
-        wait(chat, idle)
-        sid, original = chat.session_id, chat.proc
-        assert original is not None
-        teaching.set_main(vault.root, "待应用的新守则")
-        stopping, proceed = threading.Event(), threading.Event()
-        stop = chat._stop_and_wait
-
-        def wait_to_stop(proc):
-            stopping.set()
-            assert proceed.wait(timeout=5)
-            stop(proc)
-
-        monkeypatch.setattr(chat, "_stop_and_wait", wait_to_stop)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            sending = pool.submit(chat.send, "第二句")
-            try:
-                assert stopping.wait(timeout=5)
-                with pytest.raises(desk_chat.Busy):
-                    chat.send("插话")
-            finally:
-                proceed.set()
-            sending.result(timeout=10)
-        wait(chat, idle)
-        replacement = chat.proc
-        assert replacement is not original and original.poll() is not None
-        chat.send("第三句")
-        wait(chat, idle)
-        assert chat.proc is replacement and chat.session_id == sid and chat.turns == 3
-        assert [text for kind, text in kinds(chat) if kind == "user"] == ["第一句", "第二句", "第三句"]
+        for text, main in (("一", None), ("二", None), ("三", "新守则"), ("四", None), ("五", None)):
+            teaching.set_main(vault.root, main)
+            chat.send(text)
+            wait(chat, idle)
+        sent = [row["user"] for row in log(fake) if "user" in row]
+        first = default.splitlines()[0]
+        # 改回默认也要重发，否则 Claude 会一直照着中间那一版做。
+        assert [first in text for text in sent] == [True, False, False, True, False]
+        assert "> 新守则\n</desk-context>\n\n三" in sent[2] and sent[1] == "二" and sent[4] == "五"
         starts = [row for row in log(fake) if "args" in row]
-        assert len(starts) == 2 and all(row["desk_chat"] == "1" for row in starts)
-        args = starts[1]["args"]
-        assert args[args.index("--resume") + 1] == sid
-        assert Path(args[args.index("--append-system-prompt-file") + 1]).read_text(encoding="utf-8") == (
-            f"{desk_chat.SYSTEM_PROMPT}\n\n教学守则（学习者在书桌「设置」里维护）：\n待应用的新守则")
+        assert len(starts) == 1 and starts[0]["desk_chat"] == "1"
     finally:
         chat.close()
 
@@ -121,6 +95,8 @@ def test_mode_prompt_quoted_once_until_edit_or_compaction(course, fake):
     chat = make(course.study)
     root = course.study.root
     ctx = {"course": course.id}
+    teaching.set_main(root, "守则")
+    rules = "教学守则（学习者在书桌「设置」里维护，一直有效，以最近一次给出的为准）：\n> 守则\n"
     mode = teaching.save_mode(root, None, "讲授", "", "先说明\n再举例")
     teaching.set_course_mode(root, course.id, mode["id"])
     try:
@@ -133,11 +109,11 @@ def test_mode_prompt_quoted_once_until_edit_or_compaction(course, fake):
             wait(chat, idle)
         line = f"本课程的授课模式：讲授（id={mode['id']}）。"
         sent = [row["user"] for row in log(fake) if "user" in row]
-        assert sent == [f"<desk-context>\n正在看书。\n{line}\n> 先说明\n> 再举例\n</desk-context>\n\n一",
+        assert sent == [f"<desk-context>\n正在看书。\n{rules}{line}\n> 先说明\n> 再举例\n</desk-context>\n\n一",
                         f"<desk-context>\n{line}\n</desk-context>\n\n二",
                         f"<desk-context>\n{line}\n> 新的规则\n</desk-context>\n\n三",
                         f"<desk-context>\n{line}\n</desk-context>\n\nCOMPACT",
-                        f"<desk-context>\n{line}\n> 新的规则\n</desk-context>\n\n五"]
+                        f"<desk-context>\n{rules}{line}\n> 新的规则\n</desk-context>\n\n五"]
         assert desk_chat.describe_mode(course.study, {"course": "nope"}) is None
         assert desk_chat.describe_mode(course.study, None) is None
     finally:

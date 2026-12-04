@@ -12,7 +12,7 @@ export function LessonView({unit,revision,follow,bookmark,attemptRevision=0}:{un
     void getJson<Attempts>(`api/attempts/${encodeURIComponent(unit)}`,controller.signal).then(value=>{if(!controller.signal.aborted){setAttempts(value);setAttemptError('');}}).catch(e=>{if(!controller.signal.aborted)setAttemptError(`历史作答暂时无法加载：${(e as Error).message}`);}).finally(()=>{if(!controller.signal.aborted)setAttemptsReady(true);});
     return ()=>controller.abort();
   },[unit,revision,attemptRevision]);
-  const scroll=useRef<number|null>(null);
+  const scroll=useRef<number|null>(null),followed=useRef('');
   const followRef=useRef(follow);followRef.current=follow;
   useLayoutEffect(()=>{window.scrollTo(0,0);},[unit]);
   useEffect(()=>{
@@ -21,10 +21,12 @@ export function LessonView({unit,revision,follow,bookmark,attemptRevision=0}:{un
     return ()=>controller.abort();
   },[unit,revision]);
   useLayoutEffect(()=>{
-    if(follow)scroll.current=null;
+    if(follow)scroll.current=null;else followed.current='';
     if(!lesson)return;
     const frame=requestAnimationFrame(()=>{
-      if(follow&&bookmark?.unit===unit&&bookmark.anchor) document.getElementById(headingId(bookmark.anchor))?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+      // Go to the bookmark once, when it moves or its section appears: sections saved later must not pull the reader back.
+      const anchor=follow&&bookmark?.unit===unit&&bookmark.anchor||'',target=anchor&&anchor!==followed.current?document.getElementById(headingId(anchor)):null;
+      if(target) {followed.current=anchor;target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}
       else if(scroll.current!==null){window.scrollTo(0,scroll.current);scroll.current=null;}
     });return ()=>cancelAnimationFrame(frame);
   },[lesson,follow,bookmark?.anchor,bookmark?.unit,unit]);

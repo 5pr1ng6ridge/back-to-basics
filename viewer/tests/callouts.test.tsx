@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { Markdown } from '../src/components/Markdown';
+import { splitDisplayMath } from '../src/lib/markdown';
 import { SubmissionMeta } from '../src/widgets/Shared';
 
 afterEach(cleanup);
@@ -40,5 +41,27 @@ describe('Obsidian callouts in lessons and notes', () => {
     cleanup();
     const viewer = render(<SubmissionMeta entry={{ count: 2, at: '2026-12-02T12:00:00Z', reviewed: false }}/>).container;
     expect(viewer.textContent).toContain('已提交 2 次');
+  });
+});
+
+describe('display formulas written like in Obsidian', () => {
+  const formula = ['$$\\begin{aligned}', 'a &= b \\\\', '&= c', '\\end{aligned}$$'];
+  it('closes a multi-line formula whose $$ share its first and last line', () => {
+    const root = show([...formula, '', '## 下一节', '', '```widget:quiz', '{"v":1,"id":"x1","prompt":"写一句","kind":"text"}', '```'].join('\n'));
+    expect(root.querySelector('.katex-display')?.textContent).toContain('c');
+    expect(root.querySelector('.katex-error')).toBeNull();
+    expect(root.querySelector('h2')?.textContent).toBe('下一节');
+    expect(root.querySelector('.widget-card')).toBeTruthy();
+  });
+  it('does the same in a callout and a list, and keeps text after the formula', () => {
+    const root = show(['> [!extend]+ 拓展', ...formula.map(l => '> ' + l), '> 框内后文', '', '- $$\\begin{aligned}', '  x &= y', '  \\end{aligned}$$。', '', '后文'].join('\n'));
+    expect(root.querySelectorAll('.katex-display')).toHaveLength(2);
+    expect(root.querySelector('.callout')?.textContent).toContain('框内后文');
+    expect(root.querySelector('li .katex-display')).toBeTruthy();
+    expect(root.querySelector(':scope > p')?.textContent).toBe('后文');
+  });
+  it('leaves one-line formulas, code and unfinished formulas alone', () => {
+    for (const text of ['$$a=b$$', '$$\na\n$$', '```\n$$x\ny$$\n```', '写到一半 \n$$\\begin{aligned}\na'])
+      expect(splitDisplayMath(text)).toBe(text);
   });
 });

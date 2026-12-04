@@ -276,6 +276,6 @@ Multi-volume scans restart numbering, so a label range may carry `prefix` (index
 ## Teaching prompts and modes
 
 - Defaults ship in `prompts/main.md` and `prompts/modes/<id>.md` (frontmatter `name`, `hint`). Personal edits, custom modes, the default mode and each course's mode live in `<vault>/.study/teaching.json`; untouched defaults follow harness updates.
-- The main prompt reaches Claude through the sidebar's system prompt, or the session-start hook elsewhere (`STUDY_DESK_CHAT=1` marks the sidebar). The course's mode is in `course_get().teaching` and, in the sidebar, in `<desk-context>`: the full prompt once, then one line.
+- In the sidebar both prompts travel in `<desk-context>`: in full the first time, after an edit and after compaction (Claude Code records a conversation's system prompt once, so edits there would not arrive). Elsewhere the session-start hook gives the main prompt (`STUDY_DESK_CHAT=1` marks the sidebar) and `course_get().teaching` the course's mode.
 - The end of a lesson has a 「继续」 button (`LessonContinue`). It sends straight to the sidebar conversation through `DeskChatContext`; on narrow screens the sidebar stays closed and the button shows progress.
 - `#/settings` edits prompts through `/api/teaching`, with the same access rule as the sidebar.

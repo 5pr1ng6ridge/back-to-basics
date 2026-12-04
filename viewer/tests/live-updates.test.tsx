@@ -127,6 +127,18 @@ describe('SSE reconnect recovery',()=>{
     await waitFor(()=>expect(scrollIntoView).toHaveBeenLastCalledWith({behavior:'smooth',block:'start'}));
   });
 
+  it('scrolls once when the bookmark moves, and stays put while later sections are saved',async()=>{
+    const events=await openApp();
+    scrollIntoView.mockClear();
+    lessons.u1={...lessons.u1,md:lessons.u1.md+'\n\n## Later\n\nMore'};
+    act(()=>events.emit('lesson',{unit:'u1'}));
+    await screen.findByRole('heading',{name:'Later'});
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    act(()=>events.emit('progress',{bookmark:{unit:'u1',anchor:'Later'},units:currentCourse.units}));
+    await waitFor(()=>expect(scrollIntoView).toHaveBeenCalledOnce());
+  });
+
   it('uses the latest follow preference when a reconnect snapshot is delayed',async()=>{
     const events=await openApp();
     const pending=deferred<Response>();nextCourse=pending;
@@ -218,16 +230,14 @@ describe('LessonView delayed response preference',()=>{
     view.rerender(<LessonView {...props} revision={1} follow={!initialFollow}/>);
     // Let the preference change's layout effect finish before checking the response.
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10));});
+    // Turning follow on goes to the bookmark right away; the late response must not move the page again.
+    if(!initialFollow)expect(scrollIntoView).toHaveBeenCalledWith({behavior:'smooth',block:'start'});
     scrollTo.mockClear();scrollIntoView.mockClear();vi.stubGlobal('scrollY',640);
     await act(async()=>pending.resolve(json(lesson('u1','Updated lesson'))));
     await screen.findByRole('heading',{name:'Updated lesson'});
-    if(initialFollow) {
-      await waitFor(()=>expect(scrollTo).toHaveBeenCalledWith(0,640));
-      expect(scrollIntoView).not.toHaveBeenCalled();
-    } else {
-      await waitFor(()=>expect(scrollIntoView).toHaveBeenCalledWith({behavior:'smooth',block:'start'}));
-      expect(scrollTo).not.toHaveBeenCalled();
-    }
+    if(initialFollow)await waitFor(()=>expect(scrollTo).toHaveBeenCalledWith(0,640));
+    else {await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});expect(scrollTo).not.toHaveBeenCalled();}
+    expect(scrollIntoView).not.toHaveBeenCalled();
     expect(requestCount('api/lesson/u1')).toBe(2);
   });
 });

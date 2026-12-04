@@ -60,6 +60,8 @@ def test_session_start_teaching_limit_and_sidebar_skip(course, monkeypatch):
     monkeypatch.setenv('STUDY_DESK_CHAT', '1')
     status_only = '上次使用课程：' + status
     assert start() == status_only
+    compacted = hooks_cli.handle('session-start', {'cwd': str(root), 'source': 'compact'})
+    assert compacted['hookSpecificOutput']['additionalContext'] == text
     monkeypatch.delenv('STUDY_DESK_CHAT')
 
     def broken(_):
