@@ -17,4 +17,10 @@ describe('end of a lesson',()=>{
     expect(screen.getByRole('link',{name:/回到目录/}).getAttribute('href')).toBe('#/outline');
     expect(screen.queryByRole('link',{name:/下一节/})).toBeNull();
   });
+  it('does not call a course finished while later units are unwritten',()=>{
+    const {rerender}=render(<UnitPager units={units} unit="u4"/>);
+    expect(screen.getByRole('link',{name:/这门课读完了/})).toBeTruthy();
+    rerender(<UnitPager units={[...units,unit('u5','转置',false)]} unit="u4"/>);
+    expect(screen.getByRole('link',{name:/讲义写到这里/})).toBeTruthy();expect(screen.queryByRole('link',{name:/这门课读完了/})).toBeNull();
+  });
 });

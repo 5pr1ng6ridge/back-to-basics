@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { DeskChatContext, phaseLabels } from '../lib/deskChat';
 import type { Bookmark, CourseData, Unit } from '../lib/types';
+import { submitUnsent } from '../lib/unsent';
 import { ModePicker } from './ModePicker';
 
 // What「继续」means at the end of this lesson. Finished lessons whose successor is already written leave it to the pager.
@@ -20,7 +21,10 @@ export function LessonContinue({data,unit}:{data:CourseData;unit:string}) {
   const busy=sending||chat.busy;
   async function go(text:string) {
     setSending(true);setError('');setTold(false);
-    try {await chat.tell(text);setTold(true);} catch(e) {setError((e as Error).message);}
+    try {
+      if(!await submitUnsent())throw new Error('有一道题没交上，看看那道题下面的提示。');
+      await chat.tell(text);setTold(true);
+    } catch(e) {setError((e as Error).message);}
     finally {setSending(false);}
   }
   return <section className="lesson-continue" aria-label="继续上课">

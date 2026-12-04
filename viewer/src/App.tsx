@@ -24,9 +24,11 @@ export function UnitPager({units,unit,track=false}:{units:Unit[];unit:string;tra
   const readable=units.filter(u=>u.has_lesson),index=readable.findIndex(u=>u.id===unit);
   if(index<0)return null;
   const prev=readable[index-1],next=readable[index+1];
+  // Later units may simply not be written yet; only a course without any is really finished.
+  const more=units.slice(units.findIndex(u=>u.id===unit)+1).some(u=>!u.has_lesson&&u.mode!=='skip');
   return <nav className="unit-pager" aria-label="上一节与下一节">
     {prev?<a href={lessonHref(prev.id)} rel="prev"><span>上一{step}</span>{prev.title}</a>:<span/>}
-    {next?<a href={lessonHref(next.id)} rel="next" className="next"><span>下一{step}</span>{next.title}</a>:<a href="#/outline" className="next"><span>{track?'这是目前最后一站':'这门课读完了'}</span>回到目录</a>}
+    {next?<a href={lessonHref(next.id)} rel="next" className="next"><span>下一{step}</span>{next.title}</a>:<a href="#/outline" className="next"><span>{more?'讲义写到这里':track?'这是目前最后一站':'这门课读完了'}</span>回到目录</a>}
   </nav>;
 }
 export default function App() {

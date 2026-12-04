@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeskShell } from '../src/components/ChatPanel';
 import { LessonContinue, nextStep } from '../src/components/LessonContinue';
+import { Question } from '../src/widgets/Questions';
+import { LessonContext } from '../src/components/Markdown';
 import { SettingsView } from '../src/components/SettingsView';
 import type { TeachingSettings } from '../src/lib/teaching';
 import type { CourseData, Unit } from '../src/lib/types';
@@ -72,6 +74,24 @@ describe('继续 button',()=>{
     render(<DeskShell><LessonContinue data={data} unit="u1"/></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'继续'}));
     expect(await screen.findByRole('textbox',{name:'配对码'})).toBeTruthy();
+  });
+  it('hands in a typed answer first, and does not continue when that fails',async()=>{
+    wide(false);let attempts=0;const order:string[]=[];
+    fetchMock=vi.fn((url:string)=>{
+      if(url==='api/attempt'){order.push('answer');return ++attempts===1?json({error:'坏了'},500):json({verdict:'pending',detail:null});}
+      if(url==='/api/chat/send'){order.push('continue');return json({ok:true});}
+      return json({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    render(<DeskShell><LessonContext value={{unit:'u1',openCite:()=>{}}}><Question data={{v:1,id:'q1',kind:'text',prompt:'为什么？'}}/></LessonContext><LessonContinue data={data} unit="u1"/></DeskShell>);
+    fireEvent.change(screen.getByRole('textbox',{name:'你的答案'}),{target:{value:'因为第一列是 0'}});
+    fireEvent.click(screen.getByRole('button',{name:'继续'}));
+    expect(await screen.findByText(/有一道题没交上/)).toBeTruthy();expect(order).toEqual(['answer']);
+    fireEvent.click(screen.getByRole('button',{name:'继续'}));
+    await waitFor(()=>expect(order).toEqual(['answer','answer','continue']));
+    expect(posts('api/attempt')[1]).toEqual({unit:'u1',item:'q1',kind:'text',answer:'因为第一列是 0'});
+    fireEvent.click(await screen.findByRole('button',{name:'继续'}));
+    await waitFor(()=>expect(order).toEqual(['answer','answer','continue','continue']));
   });
   it('changes how the course is taught next to the button',async()=>{
     wide(false);serve(()=>json({ok:true}));
