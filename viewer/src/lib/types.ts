@@ -1,10 +1,11 @@
+import type { CourseTeaching } from './teaching';
 export interface Bookmark { unit: string; anchor?: string; at?: string; note?:string; step?:string }
-export interface Unit { id: string; title: string; chapter: string; state: 'done'|'active'|'ready'|'locked'; has_lesson: boolean; pages?: {sid:string; printed:[string|number,string|number]} }
+export interface Unit { id: string; title: string; chapter: string; state: 'done'|'active'|'ready'|'locked'; has_lesson: boolean; mode?:string; pages?: {sid:string; printed:[string|number,string|number]} }
 // Where a 支线 (track) started: a fragment, or a unit of a course or of another track. Titles are null when the target is gone.
 export type OriginRef={type:'fragment';id:string;title:string|null;quote?:string}|{type:'unit';course:string;unit:string;title:string|null;course_title:string|null;quote?:string};
 export type TrackStatus='active'|'paused'|'done';
 export interface TrackInfo {goal?:string;status?:TrackStatus;origin?:OriginRef|null}
-export interface CourseData { course: { id:string; title:string; kind?:'course'|'track'; materials:{id:string; title:string; short?:string; page_count:number}[] }&TrackInfo; units:Unit[]; bookmark:Bookmark|null }
+export interface CourseData { course: { id:string; title:string; kind?:'course'|'track'; materials:{id:string; title:string; short?:string; page_count:number}[]; teaching?:CourseTeaching }&TrackInfo; units:Unit[]; bookmark:Bookmark|null }
 export interface Lesson { notes?:{id:string;title:string}[]; unit:string; title:string; md:string; mtime:number|string }
 export interface Verdict { verdict:'correct'|'incorrect'|'partial'|'pending'; detail:string|null }
 interface Base { v:1; id:string }

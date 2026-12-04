@@ -3,11 +3,14 @@ import { getJson } from './lib/api';
 import type { Bookmark, CourseData, Unit } from './lib/types';
 import { LessonContext } from './components/Markdown';
 import { LessonView } from './components/LessonView';
+import { LessonContinue } from './components/LessonContinue';
 import { OutlineView } from './components/OutlineView';
 import { HomeView } from './components/HomeView';
 import { NetworkView } from './components/NetworkView';
 import { NodeView } from './components/NodeView';
+import { SettingsView } from './components/SettingsView';
 import { nodeFromHash } from './lib/nodes';
+import { CHANGED_EVENT } from './lib/chat';
 import { PagePanel, clampPaneWidth, readPaneWidth } from './components/PagePanel';
 import { ChatWidth, DeskShell } from './components/ChatPanel';
 import { DeskHeader } from './components/DeskHeader';
@@ -36,6 +39,7 @@ export function RootApp() {
   if (hash === '#/graph' || hash.startsWith('#/graph?')) {
     return <NetworkView params={new URLSearchParams(hash.split('?')[1])}/>;
   }
+  if(hash==='#/settings')return <SettingsView/>;
   return node!==null?<NodeView key={node} id={node}/>:<HomeView/>;
 }
 export function CourseApp() {
@@ -93,6 +97,11 @@ export function CourseApp() {
     events.addEventListener('attempts',attempts as EventListener);events.addEventListener('lesson',lesson as EventListener);events.addEventListener('progress',progress as EventListener);events.addEventListener('ping',()=>setConnected(true));
     return ()=>{controller?.abort();events.close();};
   },[]);
+  // Claude can change the course itself (its teaching mode, for one); progress events only carry units and the bookmark.
+  useEffect(()=>{
+    const reload=()=>void getJson<CourseData>('api/course').then(value=>setData(old=>old?{...old,course:value.course}:old)).catch(()=>{/* Keep what is shown. */});
+    window.addEventListener(CHANGED_EVENT,reload);return ()=>window.removeEventListener(CHANGED_EVENT,reload);
+  },[]);
   const unit=unitFromHash(hash);
   function toggleFollow(){const next=!follow;setFollow(next);if(next&&data?.bookmark?.unit)navigate(data.bookmark.unit);}
   const materials=[...(data?.course.materials??[]),...cited.filter(sid=>!data?.course.materials.some(m=>m.id===sid)).map(id=>({id,title:id}))];
@@ -104,7 +113,7 @@ export function CourseApp() {
       <button aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}>原书</button>
       <a href="/#/graph">图谱</a>
     </>}/>
-    <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><UnitPager units={data.units} unit={unit} track={data.course.kind==='track'}/></>:<OutlineView units={data.units} course={data.course}/>}</LessonContext>}</main></div>
+    <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><LessonContinue data={data} unit={unit}/><UnitPager units={data.units} unit={unit} track={data.course.kind==='track'}/></>:<OutlineView units={data.units} course={data.course}/>}</LessonContext>}</main></div>
     {paneOpen&&<PagePanel citation={citation} materials={materials} width={paneWidth} onWidth={width=>setPaneWidth(clampPaneWidth(width,room()))} headerHeight={headerHeight} onClose={closePanel}/>}
   </div>;
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CourseData, Unit } from '../lib/types';
 import { askClaude } from '../lib/ask';
+import { ModePicker } from './ModePicker';
 import { originHref, originLabel, trackStatusLabel } from '../lib/tracks';
 const states={done:'已完成',active:'学习中',ready:'待学习',locked:'未解锁'};
 const marks={done:'✓',active:'●',ready:'',locked:''};
@@ -20,6 +21,7 @@ function TrackOutline({units,course}:{units:Unit[];course:CourseData['course']})
     {course.goal&&<p className="track-goal">{course.goal}</p>}
     {course.origin&&<p className="track-origin">从 <a href={originHref(course.origin)}>{originLabel(course.origin)}</a>出发</p>}
     {course.origin?.quote&&<blockquote className="track-quote">{course.origin.quote}</blockquote>}
+    {course.teaching&&<ModePicker course={course.id} teaching={course.teaching}/>}
     <ul className="stations">{units.map((unit,i)=><Row key={unit.id} unit={unit} label={<><b className="station-no">{i+1}</b>{unit.title}</>} planned
       action={i===next&&status==='active'?<button type="button" className="quiet" onClick={()=>askClaude(`开始支线「${course.title}」第 ${i+1} 站「${unit.title}」。`)}>开始</button>:undefined}/>)}</ul>
     <p className="track-actions"><button type="button" className="quiet" onClick={()=>askClaude(`给支线「${course.title}」加一站：`)}>加一站</button></p>
@@ -29,5 +31,5 @@ export function OutlineView({units,course}:{units:Unit[];course?:CourseData['cou
   if(course?.kind==='track')return <TrackOutline units={units} course={course}/>;
   const chapters=new Map<string,Unit[]>();
   for(const unit of units){const chapter=unit.chapter||'课程';chapters.set(chapter,[...chapters.get(chapter)??[],unit]);}
-  return <article className="outline"><h1>课程目录</h1>{[...chapters].map(([chapter,items])=><section key={chapter}><h2>{chapter}</h2><ul>{items.map(unit=><Row key={unit.id} unit={unit}/>)}</ul></section>)}</article>;
+  return <article className="outline"><h1>课程目录</h1>{course?.teaching&&<ModePicker course={course.id} teaching={course.teaching}/>}{[...chapters].map(([chapter,items])=><section key={chapter}><h2>{chapter}</h2><ul>{items.map(unit=><Row key={unit.id} unit={unit}/>)}</ul></section>)}</article>;
 }

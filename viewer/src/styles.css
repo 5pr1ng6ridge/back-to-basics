@@ -257,3 +257,28 @@ details.callout>summary::after{content:"";flex:none;margin-left:auto;align-self:
 details.callout[open]>summary::after{transform:rotate(45deg)}details.callout:not([open]){padding-bottom:12px}
 @media(prefers-reduced-motion:reduce){details.callout>summary::after{transition:none}}
 @media print{details.callout>summary::after{display:none}}
+
+/* End of a lesson: go on, and how the next part is taught. */
+.lesson-continue{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:56px 0 0;font-family:"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;font-size:.92rem}
+.lesson-continue>.primary{min-height:44px;padding:.55em 1.6em;border-radius:12px;font-size:1rem}.lesson-continue .error{flex-basis:100%;margin:0}
+.lesson-continue+.unit-pager{margin-top:28px}.lesson-continue .mode-picker{margin-left:auto}
+.mode-picker{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.85rem;color:var(--muted)}.mode-picker label{display:inline-flex;align-items:center;gap:6px}
+.mode-picker select{padding:.35em .5em;border-color:var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.track-outline>.mode-picker{margin:0 0 18px}
+.chat-menu a{border-radius:8px;padding:.5em .75em;font-size:.86rem;color:var(--ink);text-decoration:none}.chat-menu a:hover{background:var(--accent-wash)}
+
+/* Settings: prompts on the left, the one being edited on the right; stacked on narrow screens. */
+main.settings{max-width:1120px}.settings h1{font-family:"Noto Serif SC","Songti SC",serif;font-size:1.7rem;margin:0 0 24px}
+.settings-layout{display:grid;gap:28px 40px}@media(min-width:860px){.settings-layout{grid-template-columns:240px minmax(0,1fr)}}
+.settings nav h2{margin:20px 0 6px;font-size:.82rem;font-weight:600;color:var(--muted)}.settings nav ul{list-style:none;margin:0;padding:0}
+.settings nav li button{display:block;width:100%;padding:.55em .8em;border-color:transparent;border-radius:10px;background:transparent;text-align:left}
+.settings nav li button:hover{background:var(--sunk)}.settings nav li button[aria-current]{background:var(--accent-wash);color:var(--accent);font-weight:600}
+.settings nav small{display:block;font-size:.76rem;font-weight:400;color:var(--muted)}
+.unsaved{display:inline-block;width:7px;height:7px;margin-left:7px;border-radius:50%;background:var(--accent);vertical-align:middle}
+.default-mode{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;padding:12px 0 0 .8em;border-top:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+.default-mode select{padding:.35em .5em;border-radius:8px;background:var(--surface);color:var(--ink)}
+.settings-editor{display:flex;flex-direction:column;gap:14px;min-width:0}.settings-editor label{display:flex;flex-direction:column;gap:6px;font-size:.82rem;color:var(--muted)}
+.settings-names{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:14px}@media(max-width:680px){.settings-names{grid-template-columns:1fr}}
+.settings-editor input,.settings-editor textarea{width:100%;padding:.6em .8em;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:.95rem}
+.settings-editor textarea{min-height:min(60vh,560px);line-height:1.8;resize:vertical;field-sizing:content}
+.settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}

@@ -1,6 +1,7 @@
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ASK_EVENT, CHAT_DRAFT_KEY } from '../lib/ask';
-import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type Phase, type PermissionItem, type ToolItem } from '../lib/chat';
+import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type PermissionItem, type ToolItem } from '../lib/chat';
+import { DeskChatContext, phaseLabels, type DeskChat } from '../lib/deskChat';
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
 import { LessonContext, Markdown } from './Markdown';
 
@@ -40,15 +41,25 @@ export function DeskShell({children}:{children:ReactNode}) {
   useEffect(()=>{const change=()=>setViewport(window.innerWidth);window.addEventListener('resize',change);return ()=>window.removeEventListener('resize',change);},[]);
   // A button elsewhere on the desk asked Claude something: open the sidebar; the panel picks the text up.
   useEffect(()=>{const ask=()=>toggle(true);window.addEventListener(ASK_EVENT,ask);return ()=>window.removeEventListener(ASK_EVENT,ask);},[toggle]);
+  // After a page button spoke while the sidebar is closed, stay connected until that turn ends.
+  const [waiting,setWaiting]=useState(false),chat=useChat(open||waiting);
+  useEffect(()=>{if(waiting&&chat.status!=='loading'&&!chat.busy)setWaiting(false);},[waiting,chat.status,chat.busy]);
+  const tell=useCallback(async(text:string)=>{
+    try {await chatApi.send(text,deskContext());}
+    catch(e) {if(e instanceof ApiError&&e.pair){toggle(true);return;}throw e;}
+    // On narrow screens the sidebar would cover the lesson Claude is about to extend.
+    if(wide)toggle(true);else setWaiting(true);
+  },[toggle,wide]);
+  const desk=useMemo<DeskChat>(()=>({open,busy:chat.busy||waiting,phase:chat.phase,tell,show:()=>toggle(true)}),[open,waiting,chat.busy,chat.phase,tell,toggle]);
   const width=clampChatWidth(saved??defaultChatWidth(),viewport),docked=open&&wide;
   const resize=useCallback((next:number|null)=>{
     const value=next===null?null:clampChatWidth(next);
     setSaved(value);store(WIDTH_KEY,value===null?'':String(value));
   },[]);
-  return <ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}${side==='left'?' chat-left':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
-    {open?<ChatPanel docked={wide} side={side} onSide={changeSide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
+  return <DeskChatContext value={desk}><ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}${side==='left'?' chat-left':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
+    {open?<ChatPanel chat={chat} docked={wide} side={side} onSide={changeSide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
       :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/><span className="launcher-label">问 Claude</span></button>}
-  </div></ChatWidth>;
+  </div></ChatWidth></DeskChatContext>;
 }
 
 // Drag the sidebar's inner edge to resize it; arrow keys work too, double-click goes back to the default width.
@@ -67,7 +78,6 @@ function ChatDivider({width,onWidth,side}:{width:number;onWidth:(width:number|nu
     onPointerUp={end} onPointerCancel={end}/>;
 }
 
-const phases:Record<Phase,string>={idle:'',starting:'正在接通 Claude',thinking:'正在思考',writing:'正在回答',tool:'正在动手',permission:'等你决定是否允许'};
 const permissionDone:Record<string,string>={allowed:'已允许这一次',denied:'已拒绝',expired:'这次请求已结束'};
 const toolMarks:Record<ToolItem['status'],string>={running:'…',done:'✓',error:'✕',stopped:'–'};
 
@@ -225,8 +235,7 @@ function useDismiss(open:boolean,ref:React.RefObject<HTMLElement|null>,close:()=
   },[open,ref,close]);
 }
 
-export function ChatPanel({docked,onClose,width=0,onWidth,side='right',onSide}:{docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void;side?:Side;onSide?:(side:Side)=>void}) {
-  const chat=useChat(true);
+export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSide}:{chat:ReturnType<typeof useChat>;docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void;side?:Side;onSide?:(side:Side)=>void}) {
   const [draft,setDraft]=useState(()=>stored(DRAFT_KEY)),[sending,setSending]=useState(false),[error,setError]=useState('');
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
   const [terminal,setTerminal]=useState(false),[devices,setDevices]=useState(false),[confirmNew,setConfirmNew]=useState(false),[menu,setMenu]=useState(false);
@@ -313,7 +322,7 @@ export function ChatPanel({docked,onClose,width=0,onWidth,side='right',onSide}:{
         :row.kind==='assistant'?<div key={row.id} className={`chat-assistant lesson${row.streaming?' streaming':''}`}><Markdown chat text={row.text}/></div>
         :row.kind==='permission'?<PermissionCard key={row.id} item={row} onDecide={(id,decision)=>void act(()=>chatApi.decide(id,decision))}/>
         :<p key={row.id} className={`chat-notice${row.tone==='error'?' error':''}`} role={row.tone==='error'?'alert':undefined}>{row.text}</p>)}
-      {chat.busy&&<p className="chat-phase" role="status"><span className="dots" aria-hidden="true"/>{phases[chat.phase]||'正在处理'}</p>}</>;
+      {chat.busy&&<p className="chat-phase" role="status"><span className="dots" aria-hidden="true"/>{phaseLabels[chat.phase]||'正在处理'}</p>}</>;
 
   const ready=chat.status==='ready',local=chat.access==='local'&&ready;
   const sheet=terminal&&local?<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>:devices&&local?<DevicesPanel/>:null;
@@ -349,6 +358,7 @@ export function ChatPanel({docked,onClose,width=0,onWidth,side='right',onSide}:{
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={terminal} onClick={()=>pick('terminal')}>终端</button>}
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={devices} onClick={()=>pick('devices')}>设备</button>}
               {ready&&context.page==='lesson'&&<button type="button" role="menuitem" onClick={()=>{changeDraft('从这里开一条支线：');setAttach(true);setMenu(false);input.current?.focus();}}>从这里开支线</button>}
+              {ready&&<a role="menuitem" href="/#/settings" onClick={()=>setMenu(false)}>授课设置</a>}
               {onSide&&<button type="button" role="menuitem" onClick={()=>{onSide(side==='left'?'right':'left');setMenu(false);}}>{side==='left'?'停靠到右边':'停靠到左边'}</button>}
             </div>}
           </div>

@@ -272,3 +272,10 @@ Multi-volume scans restart numbering, so a label range may carry `prefix` (index
 - In a lesson, a `widget:figure` fence holds a `figure.schema.json` object. `figure.check(fig)` returns semantic errors after schema validation. Figures are ungraded. `figure.render_svg(fig)` renders the checked figure’s initial state as a deterministic SVG.
 - `figure_save(figure, name, overwrite=False)` validates and saves an SVG for an Obsidian note, fragment, or course map. It writes to `folders.figure` in `vault.yaml` (default `图示`) and returns the vault-relative `path` and Obsidian `embed`. Identical content is reused. Replacing different content requires `overwrite=True`.
 - The desk resolves note image embeds by vault-relative path or filename. `GET /api/vault-file/{path}` serves PNG, JPEG, GIF, SVG, WebP and BMP from visible paths within the vault, with a restrictive Content Security Policy and `Cache-Control: no-cache`.
+
+## Teaching prompts and modes
+
+- Defaults ship in `prompts/main.md` and `prompts/modes/<id>.md` (frontmatter `name`, `hint`). Personal edits, custom modes, the default mode and each course's mode live in `<vault>/.study/teaching.json`; untouched defaults follow harness updates.
+- The main prompt reaches Claude through the sidebar's system prompt, or the session-start hook elsewhere (`STUDY_DESK_CHAT=1` marks the sidebar). The course's mode is in `course_get().teaching` and, in the sidebar, in `<desk-context>`: the full prompt once, then one line.
+- The end of a lesson has a 「继续」 button (`LessonContinue`). It sends straight to the sidebar conversation through `DeskChatContext`; on narrow screens the sidebar stays closed and the button shows progress.
+- `#/settings` edits prompts through `/api/teaching`, with the same access rule as the sidebar.

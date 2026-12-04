@@ -42,12 +42,12 @@ function changedTools(before:ChatItem[],after:ChatItem[]):boolean {
 
 // pair: this device was never paired, or the computer removed it.
 export class ApiError extends Error {pair:boolean;constructor(message:string,pair=false){super(message);this.pair=pair;}}
-async function read<T>(response:Response):Promise<T> {
+export async function read<T>(response:Response):Promise<T> {
   const data=await response.json().catch(()=>null) as (T&{error?:string;pair?:boolean})|null;
   if(!response.ok||!data)throw new ApiError(data?.error??`请求失败 (${response.status})`,response.status===401&&!!data?.pair);
   return data;
 }
-async function post<T>(path:string,body:unknown):Promise<T> {
+export async function post<T>(path:string,body:unknown):Promise<T> {
   return read<T>(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
 }
 export const chatApi={
@@ -70,7 +70,7 @@ export type ChatStatus='loading'|'ready'|'pair'|'local-only'|'error';
 export interface ChatState {status:ChatStatus;error:string;connected:boolean;items:ChatItem[];busy:boolean;phase:Phase;sessionId:string|null;model:string|null;mode:Mode;ready:boolean;root:string;access:Access;device:Device|null}
 const initial:ChatState={status:'loading',error:'',connected:false,items:[],busy:false,phase:'idle',sessionId:null,model:null,mode:'auto',ready:true,root:'',access:'local',device:null};
 
-// Loads the transcript, then follows the server's event stream while the panel is open.
+// Loads the transcript, then follows the server's event stream while the sidebar (or a button on the page) needs it.
 export function useChat(enabled:boolean):ChatState&{retry:()=>void} {
   const [state,setState]=useState<ChatState>(initial),[attempt,setAttempt]=useState(0);
   const current=useRef(initial);
@@ -81,7 +81,8 @@ export function useChat(enabled:boolean):ChatState&{retry:()=>void} {
     if(before.status==='ready'&&((before.busy&&!snapshot.busy)||changedTools(before.items,items)))window.dispatchEvent(new Event(CHANGED_EVENT));
   },[update]);
   useEffect(()=>{
-    if(!enabled)return;
+    // Forget the old snapshot while nobody follows the conversation: a stale "idle" would look like a finished turn.
+    if(!enabled){update({status:'loading',connected:false,busy:false,phase:'idle'});return;}
     let closed=false,source:EventSource|null=null;
     update({status:'loading',error:''});
     void fetch('/api/chat').then(async response=>{
