@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { Markdown } from '../src/components/Markdown';
-import { splitDisplayMath } from '../src/lib/markdown';
+import { headingId, splitDisplayMath } from '../src/lib/markdown';
 import { SubmissionMeta } from '../src/widgets/Shared';
 
 afterEach(cleanup);
@@ -64,4 +64,9 @@ describe('display formulas written like in Obsidian', () => {
     for (const text of ['$$a=b$$', '$$\na\n$$', '```\n$$x\ny$$\n```', '写到一半 \n$$\\begin{aligned}\na'])
       expect(splitDisplayMath(text)).toBe(text);
   });
+});
+
+it('finds a bookmarked heading that contains a formula', () => {
+  const root = show('## 6 分解：$A=LU$ 与 `rref`');
+  expect(root.querySelector('h2')?.id).toBe(headingId('6 分解：$A=LU$ 与 `rref`'));
 });

@@ -11,7 +11,8 @@ export function parseNodeLink(href:string):string|null {
 }
 export function nodeHref(id:string):string { return `/#/node/${encodeURIComponent(id)}`; }
 export function urlTransform(url:string):string { return parseCite(url) || parseNodeLink(url)!==null ? url : defaultUrlTransform(url); }
-export function headingId(text:string):string { return `heading-${encodeURIComponent(text)}`; }
+// Bookmarks keep the heading's source (`$A=LU$`), the page its rendered text; both must give the same id.
+export function headingId(text:string):string { return `heading-${encodeURIComponent(text.replace(/[$`*]/g,'').trim())}`; }
 // Obsidian accepts `$$\begin{aligned}` … `\end{aligned}$$`; remark-math only closes a block on a line of its own and would
 // swallow the rest of the lesson. Put the delimiters of multi-line formulas on their own lines first.
 export function splitDisplayMath(text:string):string {
