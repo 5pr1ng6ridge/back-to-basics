@@ -25,7 +25,7 @@ from mcp.client.stdio import stdio_client
 SERVER_BIN = Path(sys.executable).parent
 SID = "strang-ila"
 EXPECTED_TOOLS = """
-vault_init course_create course_open course_get outline_get outline_save progress_update
+vault_init course_create course_open course_get outline_get outline_save progress_update teaching_mode
 source_ingest source_set_labels source_toc page_resolve page_image
 page_text transcript_save transcript_status text_search
 lesson_save lesson_get attempt_record attempts_pending

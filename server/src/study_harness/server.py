@@ -19,6 +19,7 @@ INSTRUCTIONS = """\
 开始时先调用 course_get()；若提示找不到学习库，用 course_open(root=<当前工作目录>)。
 学习库可有多门课程和支线，每个对话各自绑定一门：用 course_list() 查看，用 course_open(course=...) 切换。用 track_create 开始支线，用 track_update 增加站点或调整状态。
 引用课本时只写印刷页码（cite:<材料id>/<印刷页>），PDF 页码与 Obsidian 链接由工具生成。
+用 teaching_mode 查看或切换本课程的授课模式。
 判题与矩阵计算用 math_check / math_compute，不要心算。
 课程地图和学习首页会自动更新。
 用 capture 存下随手记录或想留待以后再问的问题，可附上来源课程和单元。用 nodes / place 查看并归位碎片（见 capture skill）。
@@ -27,6 +28,7 @@ INSTRUCTIONS = """\
 # Feature modules, in registration order. Missing modules are skipped (useful while developing).
 MODULES = [
     "course",       # vault_init, course_create, course_open, course_get, course_list, outline_save, progress_update
+    "teaching",     # teaching_mode
     "pages",        # source_ingest, source_set_labels, page_resolve, page_image
     "transcripts",  # page_text, transcript_save, transcript_status, text_search
     "lessons",      # lesson_save

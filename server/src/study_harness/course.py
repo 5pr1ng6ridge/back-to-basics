@@ -8,7 +8,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, labels, notes, paths, schemas, store
+from . import context, labels, notes, paths, schemas, store, teaching
 from .context import Course
 
 
@@ -231,10 +231,12 @@ def _course_get(selected: Course) -> dict:
         units = []  # Invalid state is already described in invalid above.
     from .migrate import needs_tracks_upgrade
 
+    mode = teaching.course_mode(selected.study.root, selected.id)
     result = {"root": paths.posix(selected.study.root),
               "course": {"id": meta.get("id", selected.id), "title": meta.get("title"),
                          "rigor": meta.get("rigor", "undergrad"), "language": meta.get("language", "zh"),
                          "materials": materials},
+              "teaching": {"mode": mode["id"], "name": mode["name"], "prompt": mode["prompt"]},
               "units": units, "bookmark": progress.get("bookmark"), "due": 0, "pending": 0,
               "invalid": invalid, "viewer": None, "kind": selected.kind,
               "others": [{"id": cid, "title": other.meta().get("title", cid),

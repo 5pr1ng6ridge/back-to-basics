@@ -2,13 +2,15 @@
 
 import json
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
-from study_harness import desk_access, desk_chat, viewer_http
+from study_harness import desk_access, desk_chat, teaching, viewer_http
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 
@@ -70,6 +72,76 @@ def test_send_streams_reply_and_keeps_one_process(vault, fake):
     assert args[args.index("--permission-mode") + 1] == "bypassPermissions" and "--allow-dangerously-skip-permissions" in args
     assert rows[1]["user"].startswith("<desk-context>") and rows[1]["user"].endswith("你好")
     chat.close()
+
+
+def test_main_prompt_change_resumes_same_session(vault, fake, monkeypatch):
+    chat = make(vault)
+    try:
+        chat.send("第一句")
+        wait(chat, idle)
+        sid, original = chat.session_id, chat.proc
+        assert original is not None
+        teaching.set_main(vault.root, "待应用的新守则")
+        stopping, proceed = threading.Event(), threading.Event()
+        stop = chat._stop_and_wait
+
+        def wait_to_stop(proc):
+            stopping.set()
+            assert proceed.wait(timeout=5)
+            stop(proc)
+
+        monkeypatch.setattr(chat, "_stop_and_wait", wait_to_stop)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            sending = pool.submit(chat.send, "第二句")
+            try:
+                assert stopping.wait(timeout=5)
+                with pytest.raises(desk_chat.Busy):
+                    chat.send("插话")
+            finally:
+                proceed.set()
+            sending.result(timeout=10)
+        wait(chat, idle)
+        replacement = chat.proc
+        assert replacement is not original and original.poll() is not None
+        chat.send("第三句")
+        wait(chat, idle)
+        assert chat.proc is replacement and chat.session_id == sid and chat.turns == 3
+        assert [text for kind, text in kinds(chat) if kind == "user"] == ["第一句", "第二句", "第三句"]
+        starts = [row for row in log(fake) if "args" in row]
+        assert len(starts) == 2 and all(row["desk_chat"] == "1" for row in starts)
+        args = starts[1]["args"]
+        assert args[args.index("--resume") + 1] == sid
+        assert Path(args[args.index("--append-system-prompt-file") + 1]).read_text(encoding="utf-8") == (
+            f"{desk_chat.SYSTEM_PROMPT}\n\n教学守则（学习者在书桌「设置」里维护）：\n待应用的新守则")
+    finally:
+        chat.close()
+
+
+def test_mode_prompt_quoted_once_until_edit_or_compaction(course, fake):
+    chat = make(course.study)
+    root = course.study.root
+    ctx = {"course": course.id}
+    mode = teaching.save_mode(root, None, "讲授", "", "先说明\n再举例")
+    teaching.set_course_mode(root, course.id, mode["id"])
+    try:
+        for text, context in (("一", "<desk-context>\n正在看书。\n</desk-context>"), ("二", "")):
+            chat.send(text, context, mode=desk_chat.describe_mode(course.study, ctx))
+            wait(chat, idle)
+        mode = teaching.save_mode(root, mode["id"], "讲授", "", "新的规则")
+        for text in ("三", "COMPACT", "五"):
+            chat.send(text, mode=desk_chat.describe_mode(course.study, ctx))
+            wait(chat, idle)
+        line = f"本课程的授课模式：讲授（id={mode['id']}）。"
+        sent = [row["user"] for row in log(fake) if "user" in row]
+        assert sent == [f"<desk-context>\n正在看书。\n{line}\n> 先说明\n> 再举例\n</desk-context>\n\n一",
+                        f"<desk-context>\n{line}\n</desk-context>\n\n二",
+                        f"<desk-context>\n{line}\n> 新的规则\n</desk-context>\n\n三",
+                        f"<desk-context>\n{line}\n</desk-context>\n\nCOMPACT",
+                        f"<desk-context>\n{line}\n> 新的规则\n</desk-context>\n\n五"]
+        assert desk_chat.describe_mode(course.study, {"course": "nope"}) is None
+        assert desk_chat.describe_mode(course.study, None) is None
+    finally:
+        chat.close()
 
 
 def test_incremental_snapshot_and_epoch(vault, fake):
@@ -281,11 +353,13 @@ def test_chat_http_flow_and_access(vault, fake, monkeypatch):
         assert local.post("/api/chat/send", json={"text": "  "}).status_code == 400
         assert local.post("/api/chat/send", json={"text": "x" * (desk_chat.MAX_TEXT + 1)}).status_code == 400
 
-        response = local.post("/api/chat/send", json={"text": "你好", "context": {"page": "home"}},
+        response = local.post("/api/chat/send", json={"text": "你好", "context": {"page": "home", "course": "demo"}},
                               headers={"origin": "http://127.0.0.1:4698"})
         assert response.json() == {"ok": True, "context": "书桌首页"}
         wait(chat, idle)
         assert kinds(chat)[-1] == ("assistant", "收到：你好")
+        sent = next(row["user"] for row in log(fake) if "user" in row)
+        assert "本课程的授课模式：" in sent and "（id=interactive）。\n> " in sent
         assert local.post("/api/chat/decide", json={"id": "nope", "decision": "allow"}).status_code == 404
         assert local.post("/api/chat/decide", json={"id": "nope", "decision": "maybe"}).status_code == 400
         assert local.post("/api/chat/stop", json={}).json() == {"ok": False}

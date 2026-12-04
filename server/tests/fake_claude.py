@@ -31,7 +31,7 @@ def log(obj):
 session = arg("--session-id") or arg("--resume") or ""
 if not session:
     sys.exit("fake_claude: 需要 --session-id 或 --resume")
-log({"args": args, "cwd": os.getcwd()})
+log({"args": args, "cwd": os.getcwd(), "desk_chat": os.environ.get("STUDY_DESK_CHAT")})
 if arg("--resume") and not (home / "sessions" / session).exists():
     print(f"No conversation found with session ID: {session}", file=sys.stderr)
     out({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": session})
@@ -121,5 +121,7 @@ while True:
                 break
         continue
     last = content.strip().splitlines()[-1]
+    if last == "COMPACT":
+        out({"type": "system", "subtype": "compact_boundary"})
     text(f"收到：{last}", mid)
     done()

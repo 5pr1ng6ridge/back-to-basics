@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from starlette.testclient import TestClient
 
-from study_harness import attempts, context, course as course_module, paths, store, viewer_http
+from study_harness import attempts, context, course as course_module, paths, store, teaching, viewer_http
 
 
 @pytest.fixture
@@ -223,7 +223,8 @@ def test_multi_course_routes_and_empty_home(prepared, monkeypatch):
         assert data['last'] == 'demo' and data['due'] == 0
         assert {c['id'] for c in data['courses']} == {'demo', 'other'}
         assert client.get('/c/other/api/course').json()['course'] == {
-            'id': 'other', 'title': '另一课程', 'kind': 'course', 'rigor': 'undergrad', 'materials': []}
+            'id': 'other', 'title': '另一课程', 'kind': 'course', 'rigor': 'undergrad', 'materials': [],
+            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(prepared.study.root))}}
         assert client.get('/c/other/api/lesson/u1').json()['md'] == '# Other lesson'
         assert prepared.study.active_id() == 'demo'
         for endpoint in ('/api/course', '/api/lesson/u1', '/api/events'):

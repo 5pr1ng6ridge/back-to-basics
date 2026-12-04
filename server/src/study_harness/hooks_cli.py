@@ -15,9 +15,12 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import paths, store, vault_sync
+from . import paths, store, teaching, vault_sync
 
 _EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+_START_LIMIT = 9999
+_TEACHING_HEADING = "教学守则（学习者在书桌「设置」里维护；与更早出现的版本不同时以这一份为准）："
+_TEACHING_CUT = "可调用 teaching_mode() 查看完整教学守则。"
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.M)
 
 
@@ -202,6 +205,35 @@ def _pending(courses: list[dict], notices: list[str]) -> str | None:
     return "\n".join([*lines, *notices])
 
 
+def _teaching_prompt(root: Path) -> str:
+    try:
+        return teaching.main_prompt(root)
+    except (OSError, ValueError):
+        return ""
+
+
+def _whole_lines(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:max(0, text.rfind("\n", 0, limit + 1))]
+
+
+def _session_start_text(root: Path, status: str) -> str:
+    if len(status) > _START_LIMIT:
+        notice = "其余课程状态可用 course_list() 查看。"
+        status = _whole_lines(status, _START_LIMIT - len(notice) - 1) + "\n" + notice
+    prompt = "" if os.environ.get("STUDY_DESK_CHAT") == "1" else _teaching_prompt(root)
+    if not prompt:
+        return status
+    budget = _START_LIMIT - len(status) - 2
+    if len(_TEACHING_HEADING) + 1 + len(prompt) <= budget:
+        return f"{_TEACHING_HEADING}\n{prompt}\n\n{status}"
+    if len(_TEACHING_HEADING) + len(_TEACHING_CUT) + 1 <= budget:
+        excerpt = _whole_lines(prompt, budget - len(_TEACHING_HEADING) - len(_TEACHING_CUT) - 2)
+        return "\n".join(filter(None, (_TEACHING_HEADING, excerpt, _TEACHING_CUT))) + "\n\n" + status
+    return f"{_TEACHING_CUT}\n\n{status}" if len(_TEACHING_CUT) <= budget else status
+
+
 def handle(event: str, data: dict) -> dict | None:
     """处理 hook 输入；返回 stdout JSON 或 None，不启动服务器和重型模块。"""
     root = paths.find_root(paths.to_native(data.get("cwd") or os.getcwd()))
@@ -218,7 +250,7 @@ def handle(event: str, data: dict) -> dict | None:
         parts = [f"上次使用课程：{last or '无'}。",
                  "请先向学习者确认本次对话继续哪门课程，并调用 course_open(course=...) 选择，再用 course_get() 读取状态后教学。",
                  *_status(study, courses), *_sync_notices(study, repeat=True)]
-        return _context("SessionStart", "\n".join(parts))
+        return _context("SessionStart", _session_start_text(root, "\n".join(parts)))
     if event == "prompt-submit":
         text = _pending(courses, [*_seed_notice(study), *_sync_notices(study)])
         return _context("UserPromptSubmit", text) if text else None
@@ -335,9 +367,11 @@ def handle_memoh(event: str, data: dict) -> dict | None:
                     "（study_course_open）。教学流程在 skills 里（use_skill 加载 teach 等）。工作目录不是学习库时忽略本段。"}]}
         study = _study(root)
         rules = store.read_text(root / "AGENTS.md", "")
+        prompt = _teaching_prompt(root)
+        rules = "\n\n".join(part for part in (_MEMOH_NOTES, rules.strip(), f"{_TEACHING_HEADING}\n{prompt}" if prompt else "") if part)
         status = "学习状态（每轮更新）：\n" + "\n".join(_status(study, _courses(study)))
         return {"append_system_section": [
-            {"id": "study-rules", "retention": "preferred", "cache": "stable", "text": f"{_MEMOH_NOTES}\n\n{rules}".strip()},
+            {"id": "study-rules", "retention": "preferred", "cache": "stable", "text": rules},
             {"id": "study-status", "retention": "preferred", "cache": "dynamic", "text": status},
         ]}
     if root is None:

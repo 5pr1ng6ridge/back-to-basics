@@ -26,7 +26,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from . import labels, paths, store
+from . import labels, paths, store, teaching
 
 log = logging.getLogger("study_harness.desk_chat")
 
@@ -75,6 +75,7 @@ def claude_command() -> list[str] | None:
 
 def _child_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in _DROP_ENV and not k.startswith(("RAFT_", "SLOCK_"))}
+    env["STUDY_DESK_CHAT"] = "1"
     # study-hook / study-mcp 由 uv tool 装在 ~/.local/bin；从桌面或服务启动的书桌未必带着它。
     local = str(Path.home() / ".local" / "bin")
     parts = env.get("PATH", "").split(os.pathsep)
@@ -135,6 +136,8 @@ class ChatSession:
         self.model: str | None = None
         self.mode = DEFAULT_MODE
         self.proc: subprocess.Popen | None = None
+        self._process_prompt: str | None = None
+        self._sent_modes: set[tuple[str, str]] = set()
         self._stderr: deque[str] = deque(maxlen=20)
         self._pending: dict[str, dict] = {}
         self._tools: dict[str, dict] = {}
@@ -143,7 +146,7 @@ class ChatSession:
         self._saw_init = False
         self._resumed = False
         self._retried = False
-        self._payload: str | None = None
+        self._turn: tuple[str, str, dict | None] | None = None
         self._last_active = time.monotonic()
         self._reaper: threading.Thread | None = None
         self._load()
@@ -214,10 +217,14 @@ class ChatSession:
             self.phase = phase
             self.version += 1
 
-    def _prompt_file(self) -> Path:
+    def system_prompt(self) -> str:
+        return f"{SYSTEM_PROMPT}\n\n教学守则（学习者在书桌「设置」里维护）：\n{teaching.main_prompt(self.root)}"
+
+    def _prompt_file(self, prompt: str | None = None) -> Path:
+        prompt = self.system_prompt() if prompt is None else prompt
         path = self.root / PROMPT_FILE
-        if store.read_text(path, "") != SYSTEM_PROMPT:
-            store.atomic_write_text(path, SYSTEM_PROMPT)
+        if store.read_text(path, "") != prompt:
+            store.atomic_write_text(path, prompt)
         return path
 
     def snapshot(self, since: int | None = None, epoch: str | None = None) -> dict:
@@ -231,13 +238,13 @@ class ChatSession:
 
     # ------------------------------------------------------------ 进程
 
-    def _spawn(self) -> None:
+    def _spawn(self, prompt: str) -> None:
         command = self.command()
         if not command:
             raise FileNotFoundError("没找到 claude 命令。装好 Claude Code 后重启书桌，或用 STUDY_CLAUDE 指定路径。")
         args = [*command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--permission-prompt-tool", "stdio",
-                "--append-system-prompt-file", str(self._prompt_file()),
+                "--append-system-prompt-file", str(self._prompt_file(prompt)),
                 # 允许中途切换到 bypass；实际用哪种由 --permission-mode 和 set_mode 决定。
                 "--allow-dangerously-skip-permissions", "--permission-mode", MODES[self.mode]]
         args += ["--resume", self.session_id] if self.started else ["--session-id", self.session_id]
@@ -246,6 +253,9 @@ class ChatSession:
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1,
                                 creationflags=flags)
         self.proc, self._saw_init, self._resumed = proc, False, self.started
+        self._process_prompt = prompt
+        if not self.started:
+            self._sent_modes.clear()
         self._stderr.clear()
         threading.Thread(target=self._read, args=(proc,), name="desk-chat-out", daemon=True).start()
         threading.Thread(target=self._drain, args=(proc,), name="desk-chat-err", daemon=True).start()
@@ -263,6 +273,24 @@ class ChatSession:
             raise BrokenPipeError("Claude 进程没有在运行。")
         proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
         proc.stdin.flush()
+
+    def _send_turn(self, text: str, context: str, mode: dict | None) -> None:
+        key = None
+        if mode is not None:
+            key = (mode["id"], mode["prompt"])
+            rules = f"本课程的授课模式：{mode['name']}（id={mode['id']}）。"
+            if key not in self._sent_modes:
+                lines = mode["prompt"].removesuffix("\n").split("\n")
+                rules += "\n" + "\n".join(f"> {line}" for line in lines)
+            before, end, after = context.rpartition("</desk-context>")
+            if end and "<desk-context>" in before:
+                context = f"{before.rstrip()}\n{rules}\n{end}{after}"
+            else:
+                context = "\n".join(part for part in ("<desk-context>", context, rules, "</desk-context>") if part)
+        payload = f"{context}\n\n{text}" if context else text
+        self._write({"type": "user", "message": {"role": "user", "content": payload}})
+        if key is not None:
+            self._sent_modes.add(key)
 
     def _drain(self, proc: subprocess.Popen) -> None:
         for line in proc.stderr or ():
@@ -310,6 +338,11 @@ class ChatSession:
                     proc.kill()
         threading.Thread(target=finish, name="desk-chat-stop", daemon=True).start()
 
+    def _stop_and_wait(self, proc: subprocess.Popen | None) -> None:
+        if proc is not None:
+            self._stop(proc)
+            proc.wait(timeout=STOP_GRACE + 5)
+
     def _reap(self) -> None:
         while True:
             time.sleep(min(30.0, max(0.2, self.idle_seconds / 4)))
@@ -349,6 +382,7 @@ class ChatSession:
                     self.session_id = event["session_id"]
                 self._save()
             elif subtype == "compact_boundary":
+                self._sent_modes.clear()
                 self._notice("对话太长，Claude 压缩了前面的内容。")
         elif kind == "stream_event":
             self._stream(event.get("event") or {})
@@ -438,6 +472,7 @@ class ChatSession:
 
     def _finish_turn(self) -> None:
         self.busy = False
+        self._turn = None
         self._set_phase("idle")
         self._last_active = time.monotonic()
         for item in self.items:
@@ -456,7 +491,7 @@ class ChatSession:
 
     def _result(self, event: dict) -> None:
         if (event.get("is_error") and self._resumed and not self._saw_init and not self._retried
-                and self._payload is not None):
+                and self._turn is not None):
             # 这台电脑上找不到原来的会话记录（换了机器或被清理）：换一个新会话，把这句话重发。
             self._retried = True
             old, self.proc = self.proc, None
@@ -464,8 +499,8 @@ class ChatSession:
             self.session_id, self.started = str(uuid.uuid4()), False
             self._notice("这台电脑上找不到原来的会话记录，已经换成新会话。")
             try:
-                self._spawn()
-                self._write({"type": "user", "message": {"role": "user", "content": self._payload}})
+                self._spawn(self.system_prompt())
+                self._send_turn(*self._turn)
             except (OSError, ValueError) as exc:
                 self._finish_turn()
                 self._notice(f"Claude 没能启动：{exc}", "error")
@@ -484,29 +519,43 @@ class ChatSession:
 
     # ------------------------------------------------------------ 浏览器调用
 
-    def send(self, text: str, context: str = "", label: str = "") -> None:
-        with self.lock:
-            if self.busy:
-                raise Busy("Claude 还在回答上一句。")
-            self.busy, self._interrupted, self._retried = True, False, False
-            self._set_phase("starting")
-            self._add("user", text=text, **({"context": label} if label else {}))
-            self._payload = f"{context}\n\n{text}" if context else text
-            self._last_active = time.monotonic()
-            try:
-                if self.proc is None or self.proc.poll() is not None:
-                    self._spawn()
-            except (OSError, ValueError) as exc:
-                self._finish_turn()
-                self._notice(f"Claude 没能启动：{exc}", "error")
-                self._save()
-                return
-            try:
-                self._write({"type": "user", "message": {"role": "user", "content": self._payload}})
-            except OSError:
-                # 进程刚好退出：读线程收到退出后会结束这一轮并说明原因。
-                log.info("写入 Claude 进程失败", exc_info=True)
-            self._save()
+    def _start_turn(self, prompt: str, turn: tuple[str, str, dict | None]) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            self._spawn(prompt)
+        try:
+            self._send_turn(*turn)
+        except OSError:
+            # 进程刚好退出：读线程收到退出后会结束这一轮并说明原因。
+            log.info("写入 Claude 进程失败", exc_info=True)
+        self._save()
+
+    def send(self, text: str, context: str = "", label: str = "", mode: dict | None = None) -> None:
+        turn = (text, context, mode)
+        try:
+            with self.lock:
+                if self.busy:
+                    raise Busy("Claude 还在回答上一句。")
+                # 等旧进程退出时也占用这一轮，避免另一条消息抢先启动会话。
+                self.busy, self._interrupted, self._retried = True, False, False
+                self._turn = turn
+                self._set_phase("starting")
+                self._add("user", text=text, **({"context": label} if label else {}))
+                self._last_active = time.monotonic()
+                prompt = self.system_prompt()
+                if self.proc is None or self._process_prompt == prompt:
+                    self._start_turn(prompt, turn)
+                    return
+                old, self.proc = self.proc, None
+            self._stop_and_wait(old)
+            with self.lock:
+                if self._turn is turn:
+                    self._start_turn(prompt, turn)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            with self.lock:
+                if self._turn is turn:
+                    self._finish_turn()
+                    self._notice(f"Claude 没能启动：{exc}", "error")
+                    self._save()
 
     def set_mode(self, mode: str) -> None:
         """切换自动执行 / 逐次询问；进程在跑就立刻生效（下一个工具调用起），否则下次启动时带上。"""
@@ -531,9 +580,7 @@ class ChatSession:
             if self.busy:
                 raise Busy("Claude 还在回答，先停止或等它说完。")
             old, self.proc = self.proc, None
-        self._stop(old)
-        if old is not None:
-            old.wait(timeout=STOP_GRACE + 5)
+        self._stop_and_wait(old)
         return old is not None
 
     def decide(self, item_id: str, decision: str) -> None:
@@ -579,6 +626,7 @@ class ChatSession:
             self.items, self.epoch = [], uuid.uuid4().hex[:12]
             self._tools.clear()
             self._pending.clear()
+            self._sent_modes.clear()
             self.version += 1
             self._save()
 
@@ -586,6 +634,7 @@ class ChatSession:
         with self.lock:
             old, self.proc = self.proc, None
             self.busy = False
+            self._turn = None
         self._stop(old)
 
 
@@ -700,6 +749,13 @@ def describe_context(study, ctx: Any) -> tuple[str, str]:
     if not lines:
         return "", ""
     return "<desk-context>\n" + "\n".join(lines) + "\n</desk-context>", " · ".join(tags)
+
+
+def describe_mode(study, ctx: Any) -> dict | None:
+    cid = ctx.get("course") if isinstance(ctx, dict) else None
+    if isinstance(cid, str) and cid in study.course_ids():
+        return teaching.course_mode(study.root, cid)
+    return None
 
 
 _sessions: dict[str, ChatSession] = {}

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from study_harness import attempts, hooks_cli, paths, store
+from study_harness import attempts, hooks_cli, paths, store, teaching
 
 
 def invoke(event, cwd, **fields):
@@ -30,10 +30,43 @@ def test_session_start_context(course):
     body = json.loads(result.stdout.decode('utf-8'))['hookSpecificOutput']
     assert body['hookEventName'] == 'SessionStart'
     text = body['additionalContext']
-    assert len(text) <= 1500
+    prompt, status = text.split('\n\n上次使用课程：', 1)
+    assert prompt.startswith('教学守则（') and teaching.main_prompt(course.study.root).strip() in prompt
+    assert len('上次使用课程：' + status) <= 1500
     for value in ('demo', '演示课程', 'u1', '消元的矩阵表示', '形式定义', 'formal', '下次证明', '2026-10-21', 'course_get()', '卡片：1', '作答：1'):
         assert value in text
     assert attempts.pending_count(course) == 1
+
+
+def test_session_start_teaching_limit_and_sidebar_skip(course, monkeypatch):
+    root = course.study.root
+    prompt = ''.join(f'第{i:02d}条 ' + '守' * 94 + '\n' for i in range(80))
+    assert len(prompt) == 8000
+    teaching.set_main(root, prompt)
+    status_lines = [f'课程{i}：' + '状态' * 50 for i in range(30)]
+    monkeypatch.setattr(hooks_cli, '_status', lambda *_: status_lines)
+
+    def start():
+        return hooks_cli.handle('session-start', {'cwd': str(root)})['hookSpecificOutput']['additionalContext']
+
+    monkeypatch.delenv('STUDY_DESK_CHAT', raising=False)
+    text = start()
+    rules, status = text.split('\n\n上次使用课程：', 1)
+    lines = rules.splitlines()
+    assert len(text) < 10000 and lines[0].startswith('教学守则（')
+    assert 0 < len(lines[1:-1]) < 80 and lines[1:-1] == prompt.splitlines()[:len(lines) - 2]
+    assert 'teaching_mode()' in lines[-1]
+    assert status.splitlines()[-30:] == status_lines
+    monkeypatch.setenv('STUDY_DESK_CHAT', '1')
+    status_only = '上次使用课程：' + status
+    assert start() == status_only
+    monkeypatch.delenv('STUDY_DESK_CHAT')
+
+    def broken(_):
+        raise OSError('无法读取')
+
+    monkeypatch.setattr(teaching, 'main_prompt', broken)
+    assert start() == status_only
 
 
 def test_prompt_submit_previews_without_consuming_full_records(course):
@@ -204,6 +237,7 @@ def memoh(event, root, state, session='sess-1', vaults=None, **fields):
 def test_memoh_study_sessions_get_rules_status_and_sync(course, tmp_path):
     root, state = course.study.root, tmp_path / 'memoh-state'
     (root / 'AGENTS.md').write_text('# 导师守则\n- 永远属于学习者的段落不得代写\n', encoding='utf-8')
+    teaching.set_main(root, '先让学习者选明今天的目标。')
     (root / '.git').mkdir()
     attempts.record(course, unit='u1', item='q', kind='text', answer='答', verdict='pending', checker='none', via='viewer')
     request = root / '.git' / 'study-sync.request'
@@ -218,7 +252,9 @@ def test_memoh_study_sessions_get_rules_status_and_sync(course, tmp_path):
     assert memoh('PostToolUse', root, state, tool={'name': 'study_course_list', 'input': {}, 'result': {'courses': []}}) is None
     sections = {s['id']: s for s in memoh('BeforePromptBuild', root, state)['append_system_section']}
     assert set(sections) == {'study-rules', 'study-status'}
-    assert '永远属于学习者的段落不得代写' in sections['study-rules']['text'] and 'read 打开图片' in sections['study-rules']['text']
+    rules = sections['study-rules']['text']
+    assert 'read 打开图片' in rules and '教学守则（' in rules
+    assert rules.index('永远属于学习者的段落不得代写') < rules.index('先让学习者选明今天的目标。')
     assert sections['study-rules']['cache'] == 'stable' and sections['study-status']['cache'] == 'dynamic'
     assert 'demo' in sections['study-status']['text'] and '未读阅读器作答：1' in sections['study-status']['text']
     assert memoh('BeforePromptBuild', root, state, session='sess-2')['append_system_section'][0]['id'] == 'study-pointer'

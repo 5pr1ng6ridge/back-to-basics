@@ -26,7 +26,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from starlette.routing import Route
 
-from . import labels, paths, store
+from . import labels, paths, store, teaching
 from .context import Course, Study
 
 log = logging.getLogger("study_harness.viewer_http")
@@ -307,8 +307,10 @@ def create_app(course_or_study) -> Starlette:
             material = course.material(m["id"]) if index else m
             materials.append({"id": m["id"], "title": material.get("title", ""), "short": material.get("short", ""),
                               "type": material.get("type", "pdf"), "page_count": index.get("page_count")})
+        mode, available = teaching.course_selection(study.root, course.id)
         data = {"id": course.id, "title": meta["title"], "kind": meta.get("kind", "course"),
-                "rigor": meta.get("rigor", "undergrad"), "materials": materials}
+                "rigor": meta.get("rigor", "undergrad"), "materials": materials,
+                "teaching": {"mode": mode["id"], "modes": teaching.mode_summaries(available)}}
         if data["kind"] == "track":
             from .course import track_fields
             data.update(track_fields(study, meta))
@@ -554,6 +556,54 @@ def create_app(course_or_study) -> Starlette:
             raise ValueError("请求须为 JSON 对象。")
         return body
 
+    def teaching_get(request):
+        if (denied := chat_denied(request)) is not None:
+            return denied
+        return JSONResponse(teaching.settings(study.root))
+
+    def update_teaching(action, body):
+        root = study.root
+        mode_id, saved = body.get("id"), None
+        if action in {"remove", "default"} or (action == "mode" and mode_id is not None):
+            if not isinstance(mode_id, str):
+                raise ValueError("授课模式 id 必须是字符串。")
+        if action == "main":
+            if "text" not in body:
+                raise ValueError("需要提供教学守则 text；恢复默认请传 null。")
+            teaching.set_main(root, body["text"])
+        elif action == "mode":
+            saved = teaching.save_mode(root, mode_id, body.get("name"), body.get("hint"), body.get("prompt"))["id"]
+        elif action == "remove":
+            teaching.remove_mode(root, mode_id)
+        elif action == "default":
+            teaching.set_default(root, mode_id)
+        elif action == "course":
+            cid, mode = body.get("course"), body.get("mode")
+            if not isinstance(cid, str) or not isinstance(mode, str):
+                raise ValueError("课程和授课模式 id 必须是字符串。")
+            if cid not in study.course_ids():
+                return JSONResponse({"error": "找不到该课程。"}, status_code=404)
+            teaching.set_course_mode(root, cid, mode)
+        result = teaching.settings(root)
+        if saved is not None:
+            result["saved"] = saved
+        return JSONResponse(result)
+
+    async def teaching_post(request):
+        if (denied := chat_denied(request, write=True)) is not None:
+            return denied
+        action = request.path_params["action"]
+        if action not in {"main", "mode", "remove", "default", "course"}:
+            return JSONResponse({"error": "未知操作。"}, status_code=404)
+        try:
+            return await run_in_threadpool(update_teaching, action, await chat_body(request))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except KeyError:
+            return JSONResponse({"error": "找不到该授课模式。"}, status_code=404)
+        except TimeoutError:
+            return JSONResponse({"error": "教学设置正在被另一个操作写入，请稍后再试。"}, status_code=503)
+
     def chat_get(request):
         from . import desk_chat
         result = chat_access(request)
@@ -598,7 +648,12 @@ def create_app(course_or_study) -> Starlette:
             log.exception("书桌上下文整理失败")
             block, label = "", ""
         try:
-            await run_in_threadpool(chat.send, text.strip(), block, label)
+            mode = await run_in_threadpool(desk_chat.describe_mode, study, body.get("context"))
+        except Exception:
+            log.exception("书桌授课模式读取失败")
+            mode = None
+        try:
+            await run_in_threadpool(chat.send, text.strip(), block, label, mode)
         except desk_chat.Busy as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
         return JSONResponse({"ok": True, "context": label})
@@ -716,6 +771,7 @@ def create_app(course_or_study) -> Starlette:
               Route("/api/chat", chat_get), Route("/api/chat/events", chat_events),
               Route("/api/chat/send", chat_send, methods=["POST"]), Route("/api/chat/decide", chat_decide, methods=["POST"]),
               Route("/api/chat/{action}", chat_control, methods=["POST"]),
+              Route("/api/teaching", teaching_get), Route("/api/teaching/{action}", teaching_post, methods=["POST"]),
               Route("/api/devices", devices_get), Route("/api/devices/{action}", devices_action, methods=["POST"]),
               Route("/api/pair", pair_post, methods=["POST"])]
     for prefix in ("", "/c/{course}"):

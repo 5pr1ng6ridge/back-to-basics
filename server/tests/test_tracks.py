@@ -7,7 +7,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.testclient import TestClient
 
-from study_harness import context, migrate, nodes, notes, pages, store, tracks, viewer_http
+from study_harness import context, migrate, nodes, notes, pages, store, teaching, tracks, viewer_http
 from study_harness import course as courses
 
 
@@ -226,7 +226,8 @@ def test_capture_sources_and_http_track_contract(course):
                        'goal': '区分张成与独立', 'status': 'paused', 'origin': origin, 'created': '2026-10-21'}
         assert client.get('/c/basis/api/course').json()['course'] == {
             'id': 'basis', 'title': '空间的基', 'kind': 'track', 'rigor': 'undergrad', 'materials': [],
-            'goal': '区分张成与独立', 'status': 'paused', 'origin': origin}
+            'goal': '区分张成与独立', 'status': 'paused', 'origin': origin,
+            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(vault.root))}}
         fragment = client.get('/api/node/' + seed['id']).json()
         assert fragment['from'] == {'course': 'demo', 'unit': 'u1', 'course_title': '演示课程', 'title': '线性组合'}
         assert fragment['branches'] == [{'id': 'basis', 'title': '空间的基', 'status': 'paused',
