@@ -30,7 +30,7 @@
 ### 1. 安装
 
 ```bash
-git clone <仓库地址> back-to-basics
+git clone https://github.com/5pr1ng6ridge/back-to-basics.git
 cd back-to-basics
 uv tool install --python 3.13 -e server
 npm --prefix viewer ci
@@ -211,3 +211,7 @@ uv run --directory server python ../scripts/serve_viewer.py "/path/to/vault" --l
 ## 教材与隐私
 
 PDF 与渲染缓存只保存在本地学习库，默认被学习库的 `.gitignore` 排除。请求转写时，页面会作为输入发送给你的 Claude Code 使用的模型服务。请使用你有权使用的材料，不要把教材 PDF、答案键或个人学习库提交到公开仓库。
+
+## 许可证
+
+[MIT](LICENSE)。
