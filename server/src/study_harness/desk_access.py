@@ -177,7 +177,7 @@ class Devices:
             current = self._code
             if current is None or time.monotonic() > current[1]:
                 self._code = None
-                raise PairError("电脑上没有正在显示的配对码，或者已经过期。请在电脑的侧边栏点「设备」→「配对新设备」。")
+                raise PairError("电脑上没有正在显示的配对码，或者已经过期。请在电脑的侧边栏点「⋯」→「设备」→「配对新设备」。")
             if not (digits.isascii() and digits.isdigit() and hmac.compare_digest(digits, current[0])):
                 self._tries += 1
                 if self._tries >= CODE_TRIES:

@@ -156,7 +156,7 @@ function PairForm({onPaired}:{onPaired:()=>void}) {
   }
   return <form className="chat-pair" onSubmit={event=>{event.preventDefault();void pair();}}>
     <p><strong>这台设备还没配对。</strong></p>
-    <ol><li>在运行书桌的电脑上打开侧边栏，点「设备」→「配对新设备」。</li><li>把电脑上显示的 6 位数字填在下面。</li></ol>
+    <ol><li>在运行书桌的电脑上打开侧边栏，点「⋯」→「设备」→「配对新设备」。</li><li>把电脑上显示的 6 位数字填在下面。</li></ol>
     <label>配对码<input value={code} onChange={event=>setCode(event.target.value.replace(/[^\d ]/g,'').slice(0,7))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="配对码" autoFocus/></label>
     <label>这台设备叫<input value={name} onChange={event=>setName(event.target.value.slice(0,40))} placeholder="例如：我的 iPad" aria-label="设备名称"/></label>
     {error&&<p className="error" role="alert">{error}</p>}

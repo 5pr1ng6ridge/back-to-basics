@@ -30,7 +30,7 @@ Memoh 自带 agent 的约定和 Codex 不同，`setup.sh install` 已做了相�
 |---|---|
 | 只自动读 `/data/AGENTS.md`，不读会话文件夹里的守则 | 学习会话每轮由 `BeforePromptBuild` hook 把学习库的 `AGENTS.md`、本环境说明和当前学习状态加进系统提示 |
 | 每轮的 hook 不知道会话在哪个文件夹 | 会话第一次调用 `study_*` 工具后（`PostToolUse`；MCP 调用不触发 `PreToolUse`），记下“会话 → 学习库”（`/data/.local/state/study-memoh/sessions.json`）。在此之前每轮只加两行指引：工作目录是学习库时先读守则、查进度 |
-| 只认真目录里的 skills，跳过符号链接 | skills 复制到 `/data/skills/user/personal/`（Bot 的所有会话都能看到这 9 个 skills）；更新 harness 后重新运行 `setup.sh install` |
+| 只认真目录里的 skills，跳过符号链接 | skills 复制到 `/data/skills/user/personal/`（Bot 的所有会话都能看到这些 skills）；更新 harness 后重新运行 `setup.sh install` |
 | MCP 返回的图片不会交给模型 | 环境说明要求 `page_image` 不用 inline，拿到路径后用 `read` 打开（`read` 能看 PNG） |
 | 写文件走自己的 `write`/`edit`/`apply_patch` | `BeforeFileWrite` 拒绝写入 `.study/`；`PreToolUse` 检查原始补丁的移动目标（Memoh 的文件事件只报告源路径）；`BeforeWorkspaceCommand` 拦截经命令打的补丁 |
 | 回合结束 | `TurnEnd` hook 只放一个请求文件，正在运行的 `study-sync loop` 一秒内开始同步；遇到锁占用保留请求，每秒重试，回复不用等 git |

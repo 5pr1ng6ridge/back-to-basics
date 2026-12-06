@@ -22,6 +22,7 @@ dependencies = [
 study-mcp = "study_harness.server:main"
 study-hook = "study_harness.hooks_cli:main"
 study-sync = "study_harness.vault_sync:main"
+study-desk = "study_harness.desk_cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "hypothesis>=6.100", "httpx>=0.27"]
