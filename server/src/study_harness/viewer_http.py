@@ -633,8 +633,10 @@ def create_app(course_or_study) -> Starlette:
         if (denied := chat_denied(request)) is not None:
             return denied
         chat = desk_chat.session_for(study)
+        sessions = chat.sessions()  # 读记录文件时不占着会话锁，免得挡住正在输出的回答
         with chat.lock:
-            return JSONResponse({"sessions": chat.sessions(), "current": chat.session_id if chat.started else None})
+            current = chat.session_id if chat.started else None
+        return JSONResponse({"sessions": sessions, "current": current})
 
     def chat_image(request):
         from . import desk_images

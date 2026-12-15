@@ -20,6 +20,8 @@ _HIDDEN = ("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOn
 _COMMANDS = ("<local-command", "<command-name>", "<command-message>", "<command-args>", "<bash-input>", "<bash-stdout>")
 _INTERRUPTS = ("[Request interrupted by user]", "[Request interrupted by user for tool use]")
 _CONTEXT_END = re.compile(r"^</desk-context>[ \t]*\r?$", re.MULTILINE)
+# 书桌发图时在上下文里写的一行；还原历史对话时用它找回每张图的说明。
+_IMAGE_LABEL = re.compile(r"^附图 (\d+)：(.*?)（学习者在书桌上圈出的部分，图在这条消息里）。[ \t]*\r?$", re.MULTILINE)
 _cache: dict[Path, tuple[int, int, dict | None]] = {}
 
 
@@ -88,9 +90,9 @@ def _text(block: dict) -> str:
     return text if block.get("type") == "text" and isinstance(text, str) else ""
 
 
-def _prompt(blocks: list[dict]) -> tuple[str, list[dict], bool]:
-    """取学习者的正文、附图来源和书桌标记。"""
-    texts, images = [], []
+def _prompt(blocks: list[dict]) -> tuple[str, list[dict], bool, dict[int, str]]:
+    """取学习者的正文、附图来源、书桌标记和书桌写下的附图说明（按序号）。"""
+    texts, images, labels = [], [], {}
     for block in blocks:
         text = _text(block).strip()
         if text and not text.startswith((*_COMMANDS, *_INTERRUPTS)):
@@ -102,8 +104,9 @@ def _prompt(blocks: list[dict]) -> tuple[str, list[dict], bool]:
     text = "\n".join(texts)
     desk = text.startswith("<desk-context>")
     if desk and (end := _CONTEXT_END.search(text)) is not None:
+        labels = {int(m[1]): m[2].strip() for m in _IMAGE_LABEL.finditer(text[:end.start()])}
         text = text[end.end():].strip()
-    return text, images, desk
+    return text, images, desk, labels
 
 
 def _summary(path: Path, mtime_ns: int) -> dict | None:
@@ -131,7 +134,7 @@ def _summary(path: Path, mtime_ns: int) -> dict | None:
                 custom_title = value
             if kind != "user" or (message := _message(entry, seen)) is None:
                 continue
-            text, images, from_desk = _prompt(_blocks(message))
+            text, images, from_desk, _ = _prompt(_blocks(message))
             if text or images:
                 if not prompts:
                     title = _one_line(text, 60) if text else "（图片）"
@@ -177,15 +180,16 @@ def list_sessions(root: Path, limit: int = 30) -> list[dict]:
     return sessions
 
 
-def _image_ids(root: Path, images: list[dict]) -> list[dict]:
+def _image_ids(root: Path, images: list[dict], labels: dict[int, str]) -> list[dict]:
     refs = []
-    for source in images:
+    for index, source in enumerate(images, 1):
         try:
             data = base64.b64decode(source["data"], validate=True)
             name = desk_images.store(root, data, source["media_type"])
         except (ValueError, OSError):
             continue
-        refs.append({"id": name})
+        label = labels.get(index, "")
+        refs.append({"id": name, **({"label": label} if label and label != "书桌上圈出的区域" else {})})
     return refs
 
 
@@ -203,8 +207,8 @@ def _user_items(root: Path, blocks: list[dict], tools: dict[str, dict]) -> Itera
         if item is not None:
             item["status"] = "error" if block.get("is_error") else "done"
             item["result"] = _clip(_result_text(block.get("content")))
-    text, images, _ = _prompt(blocks)
-    refs = _image_ids(root, images)
+    text, images, _, labels = _prompt(blocks)
+    refs = _image_ids(root, images, labels)
     if text or refs:
         yield _item("user", text=text, **({"images": refs} if refs else {}))
     if any(_text(block).lstrip().startswith(_INTERRUPTS) for block in blocks):

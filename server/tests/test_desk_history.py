@@ -147,7 +147,7 @@ def test_load_items_rebuilds_transcript(vault, transcripts):
     transcript = write_transcript(transcripts, [
         None, {"type": ["user"]}, {"type": "user", "message": "错误结构"},
         row("user", [None, {"type": "text", "text": 123}, {"type": "image", "source": "无效"}]),
-        row("user", [image, {"type": "text", "text": "<desk-context>\n> </desk-context>\n</desk-context>\n\n提问"}]),
+        row("user", [image, {"type": "text", "text": "<desk-context>\n> </desk-context>\n附图 1：原书 p.88（学习者在书桌上圈出的部分，图在这条消息里）。\n</desk-context>\n\n提问"}]),
         assistant, tools, assistant,
         row("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "找到了"},
                      {"type": "tool_result", "tool_use_id": "t2", "is_error": True,
@@ -163,6 +163,7 @@ def test_load_items_rebuilds_transcript(vault, transcripts):
     assert all(re.fullmatch(r"[0-9a-f]{10}", item["id"]) for item in items)
     assert items[0]["text"] == "提问" and items[1]["text"] == "解答"
     name = items[0]["images"][0]["id"]
+    assert items[0]["images"][0]["label"] == "原书 p.88"
     assert desk_images.path(vault.root, name)[0].read_bytes() == raw
     assert image["source"]["data"] not in json.dumps(items)
     assert items[2]["label"] == "读取 讲义.md" and "讲义.md" in items[2]["input"]
