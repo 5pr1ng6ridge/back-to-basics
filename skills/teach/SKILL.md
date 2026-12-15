@@ -81,7 +81,7 @@ description: 按单元上课：边写讲义（查看器实时显示）边按课�
 - **拓展框**：补充、课本外内容、历史、证明细节、另一种看法，写进可折叠的拓展框（`> [!extend]- 拓展：…`，写法见 `references/lesson-format.md`「拓展框」），不打断主线。学习者必须读的内容留在正文。
 - 保存返回 `errors` → 修正后重存（什么都没写进去）；`warnings` → 判断是否合理（例如引用了前一单元的页码是正常的）。
 - 第一次保存后把返回的 `url` 告诉学习者（"在预览面板/浏览器打开"）。点讲义里的引用，原书在右侧并排打开，可以竖直滚动阅读，不必复述课本原文。
-- 每完成一步：`progress_update(unit, anchor=<该小节标题原文，不含 #>, step=<warmup|intuition|reading|formal|worked|guided|solo|feynman|wrapup>, note=<一句话：学到哪、卡在哪>)`。
+- 每完成一步：`progress_update(unit, anchor=<该小节标题原文，不含 #>, step=<warmup|intuition|reading|formal|worked|guided|solo|synthesis|wrapup>, note=<一句话：学到哪、卡在哪>)`。
 
 ## 2.5 能画就画
 
