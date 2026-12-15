@@ -74,6 +74,8 @@ while True:
         continue
     content = msg["message"]["content"]
     log({"user": content})
+    if isinstance(content, list):
+        content = "\n".join(block["text"] for block in content if block["type"] == "text")
     count += 1
     out({"type": "system", "subtype": "init", "session_id": session, "model": "fake-model"})
     mid = f"m{count}"

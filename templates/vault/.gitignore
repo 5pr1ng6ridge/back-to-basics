@@ -13,4 +13,6 @@
 .obsidian/workspace*.json
 .obsidian/plugins/obsidian-git/data.json
 .claude/settings.local.json
+# 书桌侧栏对话、配对设备、提示词文件和附图存于各台机器
+.claude/desk-*
 .trash/

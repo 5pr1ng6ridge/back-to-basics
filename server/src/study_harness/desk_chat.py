@@ -26,7 +26,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from . import labels, paths, store, teaching
+from . import desk_history, labels, paths, store, teaching
 
 log = logging.getLogger("study_harness.desk_chat")
 
@@ -55,7 +55,9 @@ SYSTEM_PROMPT = """\
 学习者在讲义页说「继续」就是接着上课：先用 teach 技能，取回并回应新的作答，再按授课模式往下讲。
 回复里提到库里的节点（碎片或笔记）时写成 [标题](node:<id>)，引用原书页写成 [p.88](cite:<sid>/88)，\
 书桌会把它们变成可点的链接。回复保持简短，一次只推进一步；不要使用需要终端交互的功能。
-侧边栏的对话不会长期保存，学习者也不会回来翻：学习者在对话里的作答、你讲出的有价值的解释，按 teach / notes 技能写回讲义或笔记。"""
+学习者能在侧边栏翻回以前的对话，但对话记录会被定期清理，学习者也很少回去翻：学习者在对话里的作答、你讲出的有价值的解释，\
+按 teach / notes 技能写回讲义或笔记。
+消息里的「附图」是学习者在原书页或讲义的图上圈出的部分（圈外的部分调淡了），回答时针对圈中的内容。"""
 
 
 class Busy(RuntimeError):
@@ -146,7 +148,7 @@ class ChatSession:
         self._saw_init = False
         self._resumed = False
         self._retried = False
-        self._turn: tuple[str, str, dict | None] | None = None
+        self._turn: tuple[str, str, dict | None, list[dict]] | None = None
         self._last_active = time.monotonic()
         self._reaper: threading.Thread | None = None
         self._load()
@@ -269,7 +271,7 @@ class ChatSession:
         proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
         proc.stdin.flush()
 
-    def _send_turn(self, text: str, context: str, mode: dict | None) -> None:
+    def _send_turn(self, text: str, context: str, mode: dict | None, images: list[dict]) -> None:
         """可编辑的提示词随消息发出，不放进系统提示词：Claude Code 每段对话只记录一次系统提示词，之后改了也不生效。"""
         rules, shown = [], {}
 
@@ -287,13 +289,24 @@ class ChatSession:
             log.exception("教学守则读取失败")
         if mode is not None:
             add("mode:" + mode["id"], f"本课程的授课模式：{mode['name']}（id={mode['id']}）。", mode["prompt"], always=True)
+        for index, image in enumerate(images, 1):
+            label = " ".join(image["label"].splitlines()) or "书桌上圈出的区域"
+            rules.append(f"附图 {index}：{label}（学习者在书桌上圈出的部分，图在这条消息里）。")
         if rules:
             before, end, after = context.rpartition("</desk-context>")
             if end and "<desk-context>" in before:
                 context = "\n".join([before.rstrip(), *rules, end + after])
             else:
                 context = "\n".join(part for part in ("<desk-context>", context, *rules, "</desk-context>") if part)
-        self._write({"type": "user", "message": {"role": "user", "content": f"{context}\n\n{text}" if context else text}})
+        if images and not text:
+            text = "请看我圈出的这块。"
+        body = f"{context}\n\n{text}" if context else text
+        content: str | list[dict] = body
+        if images:
+            content = [{"type": "image", "source": {"type": "base64", "media_type": image["media_type"],
+                                                    "data": image["data"]}} for image in images]
+            content.append({"type": "text", "text": body})
+        self._write({"type": "user", "message": {"role": "user", "content": content}})
         self._shown.update(shown)
 
     def _drain(self, proc: subprocess.Popen) -> None:
@@ -518,14 +531,18 @@ class ChatSession:
 
     # ------------------------------------------------------------ 浏览器调用
 
-    def send(self, text: str, context: str = "", label: str = "", mode: dict | None = None) -> None:
+    def send(self, text: str, context: str = "", label: str = "", mode: dict | None = None,
+             images: list[dict] | None = None) -> None:
         with self.lock:
             if self.busy:
                 raise Busy("Claude 还在回答上一句。")
             self.busy, self._interrupted, self._retried = True, False, False
-            self._turn = (text, context, mode)
+            self._turn = (text, context, mode, images or [])
             self._set_phase("starting")
-            self._add("user", text=text, **({"context": label} if label else {}))
+            item = self._add("user", text=text, **({"context": label} if label else {}))
+            if images:
+                item["images"] = [{"id": image["name"], **({"label": image["label"]} if image["label"] else {})}
+                                  for image in images]
             self._last_active = time.monotonic()
             try:
                 if self.proc is None or self.proc.poll() is not None:
@@ -603,19 +620,41 @@ class ChatSession:
         threading.Thread(target=force, name="desk-chat-force", daemon=True).start()
         return True
 
+    def sessions(self) -> list[dict]:
+        sessions = desk_history.list_sessions(self.root)
+        with self.lock:
+            return [{**entry, "current": self.started and entry["id"] == self.session_id} for entry in sessions]
+
+    def switch(self, session_id: str) -> None:
+        if not desk_history.is_session_id(session_id):
+            raise ValueError("对话 id 不对。")
+        with self.lock:
+            if self.busy:
+                raise Busy("Claude 还在回答，先停止或等它说完。")
+            if self.started and self.session_id == session_id:
+                return
+            items = desk_history.load_items(self.root, session_id)
+            self._select_session(session_id, True, items)
+
+    def _select_session(self, session_id: str, started: bool, items: list[dict]) -> None:
+        """在锁内替换当前会话，下一次发送时再启动 Claude。"""
+        old, self.proc = self.proc, None
+        self._stop(old)
+        self.session_id, self.started, self.model = session_id, started, None
+        self.items, self.epoch = items, uuid.uuid4().hex[:12]
+        self._tools.clear()
+        self._pending.clear()
+        self._shown.clear()
+        self.version += 1
+        for item in self.items:
+            item["v"] = self.version
+        self._save()
+
     def reset(self) -> None:
         with self.lock:
             if self.busy:
                 raise Busy("先停止当前这一轮，再开新对话。")
-            old, self.proc = self.proc, None
-            self._stop(old)
-            self.session_id, self.started, self.model = str(uuid.uuid4()), False, None
-            self.items, self.epoch = [], uuid.uuid4().hex[:12]
-            self._tools.clear()
-            self._pending.clear()
-            self._shown.clear()
-            self.version += 1
-            self._save()
+            self._select_session(str(uuid.uuid4()), False, [])
 
     def close(self) -> None:
         with self.lock:

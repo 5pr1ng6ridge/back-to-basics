@@ -628,19 +628,50 @@ def create_app(course_or_study) -> Starlette:
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    async def chat_send(request):
+    def chat_sessions(request):
         from . import desk_chat
+        if (denied := chat_denied(request)) is not None:
+            return denied
+        chat = desk_chat.session_for(study)
+        sessions = chat.sessions()  # 读记录文件时不占着会话锁，免得挡住正在输出的回答
+        with chat.lock:
+            current = chat.session_id if chat.started else None
+        return JSONResponse({"sessions": sessions, "current": current})
+
+    def chat_image(request):
+        from . import desk_images
+        if (denied := chat_denied(request)) is not None:
+            return denied
+        try:
+            image, media_type = desk_images.path(study.root, request.path_params["name"])
+        except KeyError:
+            return JSONResponse({"error": "找不到这张图。"}, status_code=404)
+        return FileResponse(image, media_type=media_type, headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+            "Cache-Control": "private, max-age=31536000, immutable",
+        })
+
+    async def chat_send(request):
+        from . import desk_chat, desk_images
         if (denied := chat_denied(request, write=True)) is not None:
             return denied
         try:
             body = await chat_body(request)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
-        text = body.get("text")
-        if not isinstance(text, str) or not text.strip():
+        raw_text = body.get("text", "")
+        if not isinstance(raw_text, str):
             return JSONResponse({"error": "先写点什么再发。"}, status_code=400)
-        if len(text) > desk_chat.MAX_TEXT:
+        text = raw_text.strip()
+        if text and len(raw_text) > desk_chat.MAX_TEXT:
             return JSONResponse({"error": f"一次最多 {desk_chat.MAX_TEXT} 字。"}, status_code=400)
+        try:
+            images = await run_in_threadpool(desk_images.prepare_uploads, study.root, body.get("images", []))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        if not text and not images:
+            return JSONResponse({"error": "先写点什么再发。"}, status_code=400)
         chat = desk_chat.session_for(study)
         try:
             block, label = await run_in_threadpool(desk_chat.describe_context, study, body.get("context"))
@@ -653,7 +684,7 @@ def create_app(course_or_study) -> Starlette:
             log.exception("书桌授课模式读取失败")
             mode = None
         try:
-            await run_in_threadpool(chat.send, text.strip(), block, label, mode)
+            await run_in_threadpool(chat.send, text, block, label, mode, images)
         except desk_chat.Busy as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
         return JSONResponse({"ok": True, "context": label})
@@ -687,6 +718,16 @@ def create_app(course_or_study) -> Starlette:
                 return JSONResponse({"ok": await run_in_threadpool(chat.interrupt)})
             if action == "new":
                 await run_in_threadpool(chat.reset)
+                return JSONResponse({"ok": True})
+            if action == "switch":
+                body = await chat_body(request)
+                session_id = body.get("id")
+                if not isinstance(session_id, str):
+                    raise ValueError("对话 id 不对。")
+                try:
+                    await run_in_threadpool(chat.switch, session_id)
+                except KeyError:
+                    return JSONResponse({"error": "找不到这段对话的记录。"}, status_code=404)
                 return JSONResponse({"ok": True})
             if action == "release":
                 return JSONResponse({"ok": await run_in_threadpool(chat.release)})
@@ -769,6 +810,7 @@ def create_app(course_or_study) -> Starlette:
               Route("/api/vault-file/{path:path}", vault_file),
               Route("/api/cite/{sid}/{printed}", cite_page),
               Route("/api/chat", chat_get), Route("/api/chat/events", chat_events),
+              Route("/api/chat/sessions", chat_sessions), Route("/api/chat/image/{name:path}", chat_image),
               Route("/api/chat/send", chat_send, methods=["POST"]), Route("/api/chat/decide", chat_decide, methods=["POST"]),
               Route("/api/chat/{action}", chat_control, methods=["POST"]),
               Route("/api/teaching", teaching_get), Route("/api/teaching/{action}", teaching_post, methods=["POST"]),
