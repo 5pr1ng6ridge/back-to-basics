@@ -235,3 +235,19 @@ def test_session_http_switches_and_resumes(vault, transcripts, fake, monkeypatch
             assert kinds(chat)[-1] == ("assistant", "收到：接着聊")
     finally:
         chat.close()
+
+
+def test_skill_commands_count_as_prompts(vault, transcripts):
+    def row(text):
+        return {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": "2026-11-26T07:51:00Z", "entrypoint": "cli",
+                "message": {"role": "user", "content": text}}
+    transcript = write_transcript(transcripts, [
+        row("<command-name>/effort</command-name>\n<command-message>effort</command-message>\n<command-args>high</command-args>"),
+        row("<command-message>study:capture</command-message>\n<command-name>/study:capture</command-name>\n"
+            "<command-args>记一下：逆矩阵像撤销</command-args>"),
+        row("<command-message>study:teach</command-message>\n<command-name>/study:teach</command-name>"),
+    ])
+    [summary] = desk_history.list_sessions(vault.root)
+    assert summary["title"] == "/study:capture 记一下：逆矩阵像撤销" and summary["prompts"] == 2 and not summary["desk"]
+    assert [item["text"] for item in desk_history.load_items(vault.root, transcript.stem)] == [
+        "/study:capture 记一下：逆矩阵像撤销", "/study:teach"]

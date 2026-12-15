@@ -18,6 +18,9 @@ from . import desk_images
 _SUMMARY_LINE = re.compile(rb'"type"\s*:\s*"user"|"custom-title"')
 _HIDDEN = ("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
 _COMMANDS = ("<local-command", "<command-name>", "<command-message>", "<command-args>", "<bash-input>", "<bash-stdout>")
+# 插件技能的斜杠命令（/study:teach 之类）算学习者的提问；/effort、/model 这类内置命令不算。
+_SKILL_COMMAND = re.compile(r"<command-name>\s*(/[\w.-]+:[\w.:-]+)\s*</command-name>")
+_COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
 _INTERRUPTS = ("[Request interrupted by user]", "[Request interrupted by user for tool use]")
 _CONTEXT_END = re.compile(r"^</desk-context>[ \t]*\r?$", re.MULTILINE)
 # 书桌发图时在上下文里写的一行；还原历史对话时用它找回每张图的说明。
@@ -95,7 +98,10 @@ def _prompt(blocks: list[dict]) -> tuple[str, list[dict], bool, dict[int, str]]:
     texts, images, labels = [], [], {}
     for block in blocks:
         text = _text(block).strip()
-        if text and not text.startswith((*_COMMANDS, *_INTERRUPTS)):
+        if text.startswith(_COMMANDS) and (command := _SKILL_COMMAND.search(text)):
+            args = _COMMAND_ARGS.search(text)
+            texts.append(" ".join(part for part in (command[1], args[1].strip() if args else "") if part))
+        elif text and not text.startswith((*_COMMANDS, *_INTERRUPTS)):
             texts.append(text)
         if (block.get("type") == "image" and isinstance(source := block.get("source"), dict)
                 and source.get("type") == "base64" and isinstance(data := source.get("data"), str) and data
