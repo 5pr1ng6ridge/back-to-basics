@@ -27,7 +27,7 @@ def test_frozen_clock_add_review_and_due_again(vault, monkeypatch):
     assert got["title"] == "线性组合"
     assert got["path"] == "10-概念与定理/线性组合.md"
     assert got["kind"] == "concept"
-    assert got["question"] == "用自己的话解释"
+    assert got["question"] == "综合题"
     review = srs.srs_review("linear:explain", "good")
     assert datetime.fromisoformat(review["due"]) > first.due
     assert srs.due_count(vault) == 0
@@ -50,7 +50,7 @@ def test_types_sorted_limit_and_global_courses(vault):
     cards = srs.due(vault)
     assert len(cards) == 4
     assert [card["card"] for card in cards] == sorted(card["card"] for card in cards)
-    assert {card["question"] for card in cards} == {"用自己的话解释", "做一道小题", "复述定义/定理"}
+    assert {card["question"] for card in cards} == {"综合题", "做一道小题", "复述定义/定理"}
     assert len(srs.due(vault, 2)) == 2
     assert srs.due(vault, 0) == []
     state = store.read_json(vault.srs_json)

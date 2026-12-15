@@ -11,7 +11,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from . import context, notes, paths, schemas, store
 from .context import Study
 
-_STYLES = {"explain": "用自己的话解释", "apply": "做一道小题", "recall": "复述定义/定理"}
+# explain 卡复习时出一道新的综合题（学习者不喜欢背诵式的复述）。
+_STYLES = {"explain": "综合题", "apply": "做一道小题", "recall": "复述定义/定理"}
 _RATINGS = {"again": Rating.Again, "hard": Rating.Hard, "good": Rating.Good, "easy": Rating.Easy}
 
 
@@ -119,7 +120,7 @@ def srs_review(card: str, rating: int | str) -> dict:
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="srs_add")
     def add_tool(note: str, types: list[str] = ["explain"]) -> dict:
-        """为已有笔记 id 添加库级复习卡；types 为 explain/apply/recall，重复添加不重置进度。"""
+        """为已有笔记 id 添加库级复习卡；types 为 explain（复习时出综合题）/apply/recall，重复添加不重置进度。"""
         return srs_add(note, types)
 
     @mcp.tool(name="srs_due")

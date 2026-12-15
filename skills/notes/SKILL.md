@@ -32,8 +32,8 @@ description: 维护 Obsidian 知识库笔记（概念与定理 / 方法与习题
    - `cites=[{sid, printed}]`：定义或定理所在的印刷页。默认与已有出处**合并**，可以来自不同材料；只有要整体替换时才传 `cites_mode="replace"`。
    - 同一概念在两份以上材料里出现、而记号或定义方式不同时，写一段「记号与材料对照」：表格列出材料、记号、定义方式或侧重点、引用页。例如 Strang 的 $\boldsymbol{v}\cdot\boldsymbol{w}$ 与数学物理方法里的 $\langle f,g\rangle$。
    - `fields.status`：新建为 `skeleton`；内容写完整后为 `drafted`。
-3. `srs_add(id, types)`：概念 `["explain"]`；可计算的方法 `["apply"]`；需要记住的定义 / 定理 `["recall"]`。
-4. 告诉学习者哪些笔记在等其写「我的理解」（列出标题）。
+3. `srs_add(id, types)`：概念 `["explain"]`（复习时出综合题）；可计算的方法 `["apply"]`；需要记住的定义 / 定理 `["recall"]`。
+4. 「我的理解」是学习者自愿写的，不要催、不要列待写清单。学习者写了，就按下一节审阅。
 
 ## 2. 审阅「我的理解」
 
