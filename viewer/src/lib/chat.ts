@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeskContext } from './deskContext';
 
 interface Base {id:string;v:number}
-export interface UserItem extends Base {kind:'user';text:string;context?:string}
+// Pictures the learner circled on the desk travel with the message; the server keeps them and serves them back by id.
+export interface ChatImage {id:string;label?:string}
+export interface UserItem extends Base {kind:'user';text:string;context?:string;images?:ChatImage[]}
 export interface AssistantItem extends Base {kind:'assistant';text:string;streaming?:boolean}
 export interface ToolItem extends Base {kind:'tool';name:string;label:string;input:string;status:'running'|'done'|'error'|'stopped';result?:string}
 export type PermissionStatus='pending'|'allowed'|'denied'|'expired';
@@ -20,6 +22,10 @@ export interface Device {id:string;name:string;paired?:string;last_seen?:string;
 export interface ChatInfo extends ChatSnapshot {ready:boolean;root:string;access:Access;device:Device|null}
 export interface DeviceList {devices:Device[];code_expires_in:number|null;urls:string[];listening:string}
 export type Decision='allow'|'deny';
+export interface OutgoingImage {data:string;media_type:string;label:string}
+// A conversation Claude Code kept for this vault, from the sidebar or a terminal; the sidebar can pick it up again.
+export interface SessionSummary {id:string;title:string;updated:string;started:string|null;prompts:number;entrypoint:string|null;desk:boolean;current:boolean}
+export const chatImageHref=(id:string)=>`/api/chat/image/${encodeURIComponent(id)}`;
 
 // Snapshots are either complete or carry only items changed since the client's version; merge keeps order.
 export function mergeItems(items:ChatItem[],snapshot:ChatSnapshot):ChatItem[] {
@@ -51,7 +57,9 @@ export async function post<T>(path:string,body:unknown):Promise<T> {
   return read<T>(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
 }
 export const chatApi={
-  send:(text:string,context:Partial<DeskContext>|null)=>post<{ok:boolean;context:string}>('/api/chat/send',{text,context}),
+  send:(text:string,context:Partial<DeskContext>|null,images:OutgoingImage[]=[])=>post<{ok:boolean;context:string}>('/api/chat/send',images.length?{text,context,images}:{text,context}),
+  sessions:async()=>read<{sessions:SessionSummary[];current:string|null}>(await fetch('/api/chat/sessions')),
+  switchTo:(id:string)=>post<{ok:boolean}>('/api/chat/switch',{id}),
   decide:(id:string,decision:Decision)=>post<{ok:boolean}>('/api/chat/decide',{id,decision}),
   stop:()=>post<{ok:boolean}>('/api/chat/stop',{}),
   reset:()=>post<{ok:boolean}>('/api/chat/new',{}),

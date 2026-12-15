@@ -1,8 +1,10 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ASK_EVENT, CHAT_DRAFT_KEY } from '../lib/ask';
-import { ApiError, chatApi, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type PermissionItem, type ToolItem } from '../lib/chat';
+import { ApiError, chatApi, chatImageHref, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type PermissionItem, type SessionSummary, type ToolItem } from '../lib/chat';
 import { DeskChatContext, phaseLabels, type DeskChat } from '../lib/deskChat';
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
+import { clearNote, lassoState, removeSnip, useLasso } from '../lib/lasso';
+import { LassoButton, LassoLayer } from './Lasso';
 import { LessonContext, Markdown } from './Markdown';
 
 const OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width',SIDE_KEY='study-chat-side';
@@ -57,6 +59,7 @@ export function DeskShell({children}:{children:ReactNode}) {
     setSaved(value);store(WIDTH_KEY,value===null?'':String(value));
   },[]);
   return <DeskChatContext value={desk}><ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}${side==='left'?' chat-left':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
+    <LassoLayer/>
     {open?<ChatPanel chat={chat} docked={wide} side={side} onSide={changeSide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
       :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/><span className="launcher-label">问 Claude</span></button>}
   </div></ChatWidth></DeskChatContext>;
@@ -206,6 +209,31 @@ function ModeSwitch({mode,disabled,onChange}:{mode:Mode;disabled:boolean;onChang
   </button>;
 }
 
+// Every conversation Claude Code kept for this vault, newest first; picking one brings back its messages and continues it.
+function HistoryPanel({current,busy,onPicked}:{current:string|null;busy:boolean;onPicked:()=>void}) {
+  const [list,setList]=useState<SessionSummary[]|null>(null),[error,setError]=useState(''),[switching,setSwitching]=useState('');
+  const load=useCallback(()=>{void chatApi.sessions().then(value=>{setList(value.sessions);setError('');}).catch(e=>setError((e as Error).message));},[]);
+  useEffect(load,[load,current]);
+  async function pick(session:SessionSummary) {
+    if(busy||switching||session.current)return;
+    setSwitching(session.id);setError('');
+    try {await chatApi.switchTo(session.id);onPicked();}
+    catch(e) {setError((e as Error).message);load();}
+    finally {setSwitching('');}
+  }
+  return <section className="chat-history" aria-label="历史对话">
+    <h3>历史对话</h3>
+    {busy&&<p className="muted">这一轮结束后才能换。</p>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    {list===null?(!error&&<p className="muted">正在读取…</p>)
+      :list.length===0?<p className="muted">这个学习库还没有以前的对话。</p>
+      :<ul>{list.map(session=><li key={session.id}><button type="button" disabled={busy||!!switching} aria-current={session.current||undefined} onClick={()=>void pick(session)}>
+        <strong>{session.title}</strong>
+        <small>{when(session.updated)} · {session.prompts} 条{session.current?' · 正在聊':''}{!session.desk?' · 终端':''}{switching===session.id?' · 正在打开…':''}</small>
+      </button></li>)}</ul>}
+  </section>;
+}
+
 function TerminalNote({sessionId,root,busy}:{sessionId:string|null;root:string;busy:boolean}) {
   const [note,setNote]=useState(''),[released,setReleased]=useState(false),command=sessionId?`claude --resume ${sessionId}`:'';
   useEffect(()=>{
@@ -235,10 +263,11 @@ function useDismiss(open:boolean,ref:React.RefObject<HTMLElement|null>,close:()=
   },[open,ref,close]);
 }
 
+type Sheet='history'|'terminal'|'devices';
 export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSide}:{chat:ReturnType<typeof useChat>;docked:boolean;onClose:()=>void;width?:number;onWidth?:(width:number|null)=>void;side?:Side;onSide?:(side:Side)=>void}) {
   const [draft,setDraft]=useState(()=>stored(DRAFT_KEY)),[sending,setSending]=useState(false),[error,setError]=useState('');
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
-  const [terminal,setTerminal]=useState(false),[devices,setDevices]=useState(false),[confirmNew,setConfirmNew]=useState(false),[menu,setMenu]=useState(false);
+  const [sheetKind,setSheet]=useState<Sheet|null>(null),[menu,setMenu]=useState(false),lasso=useLasso();
   const panel=useRef<HTMLElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),more=useRef<HTMLDivElement>(null),stick=useRef(true);
   const closeMenu=useCallback(()=>setMenu(false),[]);
   useDismiss(menu,more,closeMenu);
@@ -284,16 +313,16 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
     const ask=(event:Event)=>{const text=(event as CustomEvent<string>).detail;if(typeof text==='string'){setDraft(text);input.current?.focus();}};
     window.addEventListener(ASK_EVENT,ask);return ()=>window.removeEventListener(ASK_EVENT,ask);
   },[]);
-  useEffect(()=>{if(!confirmNew)return;const timer=setTimeout(()=>setConfirmNew(false),4000);return ()=>clearTimeout(timer);},[confirmNew]);
   useLayoutEffect(()=>{if(stick.current&&log.current)log.current.scrollTop=log.current.scrollHeight;},[chat.items,chat.phase,chat.status]);
 
   async function send(value=draft) {
-    const text=value.trim();
-    if(!text||chat.busy||sending||chat.status!=='ready')return;
+    const text=value.trim(),snips=lassoState().snips;
+    if((!text&&!snips.length)||chat.busy||sending||chat.status!=='ready')return;
     setSending(true);setError('');stick.current=true;
     try {
-      await chatApi.send(text,attach?deskContext(selection):selection?{selection:selection.trim()}:null);
-      changeDraft('');setSelection('');setTerminal(false);
+      await chatApi.send(text,attach?deskContext(selection):selection?{selection:selection.trim()}:null,
+        snips.map(snip=>({data:snip.dataUrl,media_type:snip.mediaType,label:snip.label})));
+      changeDraft('');setSelection('');setSheet(null);clearNote();snips.forEach(snip=>removeSnip(snip.id));
     } catch(e) {fail(e);}
     finally {setSending(false);}
   }
@@ -303,10 +332,8 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
     setError('');
     try {await action();} catch(e) {fail(e);}
   }
-  function startNew() {
-    if(!confirmNew&&chat.items.length){setConfirmNew(true);return;}
-    setConfirmNew(false);setTerminal(false);void act(chatApi.reset);
-  }
+  // The conversation being left stays in 历史对话, so a new one needs no confirmation.
+  function startNew() {setSheet(null);void act(chatApi.reset);}
 
   const busy=chat.busy||sending,usable=chat.status==='ready'&&chat.ready;
   const body=chat.status==='local-only'
@@ -318,31 +345,40 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
       {chat.items.length===0?<div className="chat-empty">
         <ul className="chat-suggestions">{suggestions(context).map(text=><li key={text}><button type="button" disabled={!usable} onClick={()=>{changeDraft(text);input.current?.focus();}}>{text}</button></li>)}</ul></div>
       :rows(chat.items).map(row=>row.kind==='tools'?<ToolList key={row.id} items={row.items}/>
-        :row.kind==='user'?<div key={row.id} className="chat-user" title={row.context?`看着：${row.context}`:undefined}><p>{row.text}</p></div>
+        :row.kind==='user'?<div key={row.id} className="chat-user" title={row.context?`看着：${row.context}`:undefined}>
+          {row.images?.length?<div className="chat-images">{row.images.map(image=><a key={image.id} href={chatImageHref(image.id)} target="_blank" rel="noreferrer" title={image.label}><img src={chatImageHref(image.id)} alt={image.label||'圈出的区域'}/></a>)}</div>:null}
+          {row.text&&<p>{row.text}</p>}</div>
         :row.kind==='assistant'?<div key={row.id} className={`chat-assistant lesson${row.streaming?' streaming':''}`}><Markdown chat text={row.text}/></div>
         :row.kind==='permission'?<PermissionCard key={row.id} item={row} onDecide={(id,decision)=>void act(()=>chatApi.decide(id,decision))}/>
         :<p key={row.id} className={`chat-notice${row.tone==='error'?' error':''}`} role={row.tone==='error'?'alert':undefined}>{row.text}</p>)}
       {chat.busy&&<p className="chat-phase" role="status"><span className="dots" aria-hidden="true"/>{phaseLabels[chat.phase]||'正在处理'}</p>}</>;
 
   const ready=chat.status==='ready',local=chat.access==='local'&&ready;
-  const sheet=terminal&&local?<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>:devices&&local?<DevicesPanel/>:null;
-  function pick(next:'terminal'|'devices') {setTerminal(old=>next==='terminal'?!old:false);setDevices(old=>next==='devices'?!old:false);setMenu(false);}
+  const sheet=sheetKind==='terminal'&&local?<TerminalNote sessionId={chat.sessionId} root={chat.root} busy={chat.busy}/>
+    :sheetKind==='devices'&&local?<DevicesPanel/>
+    :sheetKind==='history'&&ready?<HistoryPanel current={chat.sessionId} busy={chat.busy} onPicked={()=>{stick.current=true;setSheet(null);}}/>:null;
+  function pick(next:Sheet) {setSheet(old=>old===next?null:next);setMenu(false);}
   return <>{!docked&&<div className="chat-backdrop" onClick={onClose} aria-hidden="true"/>}
     <aside ref={panel} className={`chat-panel ${docked?'docked':'overlay'} ${side}`} role={docked?'complementary':'dialog'} aria-modal={docked?undefined:true} aria-label="Claude">
       {docked&&onWidth&&<ChatDivider width={width} onWidth={onWidth} side={side}/>}
       <div className="chat-log" ref={log} role="log" aria-busy={chat.busy} onScroll={event=>{const el=event.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
         <LessonContext value={{unit:'',openCite,citeHref:citeHandler()?undefined:citePageHref}}>{body}</LessonContext>
       </div>
-      {sheet&&<div className="chat-sheet">{sheet}<button type="button" className="icon-button sheet-close" onClick={()=>{setTerminal(false);setDevices(false);}} aria-label="收起">×</button></div>}
+      {sheet&&<div className="chat-sheet">{sheet}<button type="button" className="icon-button sheet-close" onClick={()=>setSheet(null)} aria-label="收起">×</button></div>}
       <div className="chat-foot">
         {chat.status!=='local-only'&&chat.status!=='pair'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
+          {(lasso.snips.length>0||lasso.note)&&<div className="chat-snips">
+            {lasso.snips.map(snip=><figure key={snip.id} className="chat-snip"><img src={snip.dataUrl} alt={snip.label}/><figcaption title={snip.label}>{snip.label}</figcaption>
+              <button type="button" className="snip-remove" aria-label={`不发送这张图：${snip.label}`} onClick={()=>removeSnip(snip.id)}>×</button></figure>)}
+            {lasso.note&&<p className="lasso-note" role="status">{lasso.note}</p>}
+          </div>}
           {selection&&<div className="chat-context"><span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span></div>}
           <div className="chat-input">
-            <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder="问点什么，或者说「记一下：…」" enterKeyHint="send"
+            <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder={lasso.snips.length?'想问这块什么？不写也行':'问点什么，或者说「记一下：…」'} enterKeyHint="send"
               onChange={event=>changeDraft(event.target.value)}
               onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
             {chat.busy?<button type="button" className="send stop" onClick={()=>void act(chatApi.stop)} aria-label="停止" title="停止"><span aria-hidden="true"/></button>
-              :<button type="submit" className="send" disabled={!usable||sending||!draft.trim()} aria-label="发送" title="发送（Enter）"><span aria-hidden="true">↑</span></button>}
+              :<button type="submit" className="send" disabled={!usable||sending||(!draft.trim()&&!lasso.snips.length)} aria-label="发送" title="发送（Enter）"><span aria-hidden="true">↑</span></button>}
           </div>
           {error&&<p className="error" role="alert">{error}</p>}
         </form>}
@@ -350,13 +386,15 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
           {ready&&<ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>}
           {ready&&<button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} aria-label={attach?`附带当前页面：${label}`:'不附带当前页面'} title={attach?'附带当前页面，点一下取消':'不附带当前页面，点一下附带'}>{attach?label:'不附带页面'}</button>}
           <span className="chat-bar-gap"/>
-          {ready&&<button type="button" className="bar-button" onClick={startNew} disabled={busy}>{confirmNew?'确认新建？':'新对话'}</button>}
+          {ready&&<LassoButton disabled={!usable} label="圈一块发给 Claude" onStart={()=>{if(!docked)onClose();}}/>}
+          {ready&&<button type="button" className="bar-button" onClick={startNew} disabled={busy} title="开一段新对话；现在这段以后可以在「⋯」→「历史对话」里接着聊">新对话</button>}
           <div className="chat-more" ref={more}>
             <button type="button" className="icon-button" aria-label="更多" aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(old=>!old)}>⋯{ready&&!chat.connected&&<i className="offline-dot" aria-hidden="true"/>}</button>
             {menu&&<div className="chat-menu" role="menu" aria-label="更多">
               <p className="chat-menu-info"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/>{chat.model??'Claude'}{chat.access==='lan'&&chat.device&&` · ${chat.device.name}`}<span className="sr-only">{chat.connected?'，已连接':'，正在连接'}</span></p>
-              {local&&<button type="button" role="menuitemcheckbox" aria-checked={terminal} onClick={()=>pick('terminal')}>终端</button>}
-              {local&&<button type="button" role="menuitemcheckbox" aria-checked={devices} onClick={()=>pick('devices')}>设备</button>}
+              {ready&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='history'} onClick={()=>pick('history')}>历史对话</button>}
+              {local&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='terminal'} onClick={()=>pick('terminal')}>终端</button>}
+              {local&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='devices'} onClick={()=>pick('devices')}>设备</button>}
               {ready&&context.page==='lesson'&&<button type="button" role="menuitem" onClick={()=>{changeDraft('从这里开一条支线：');setAttach(true);setMenu(false);input.current?.focus();}}>从这里开支线</button>}
               {ready&&<a role="menuitem" href="/#/settings" onClick={()=>setMenu(false)}>授课设置</a>}
               {onSide&&<button type="button" role="menuitem" onClick={()=>{onSide(side==='left'?'right':'left');setMenu(false);}}>{side==='left'?'停靠到右边':'停靠到左边'}</button>}
