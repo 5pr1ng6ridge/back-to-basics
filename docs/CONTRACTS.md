@@ -279,3 +279,12 @@ Multi-volume scans restart numbering, so a label range may carry `prefix` (index
 - In the sidebar both prompts travel in `<desk-context>`: in full the first time, after an edit and after compaction (Claude Code records a conversation's system prompt once, so edits there would not arrive). Elsewhere the session-start hook gives the main prompt (`STUDY_DESK_CHAT=1` marks the sidebar) and `course_get().teaching` the course's mode.
 - The end of a lesson has a 「继续」 button (`LessonContinue`). It sends straight to the sidebar conversation through `DeskChatContext`; on narrow screens the sidebar stays closed and the button shows progress.
 - `#/settings` edits prompts through `/api/teaching`, with the same access rule as the sidebar.
+
+## Desk chat sidebar
+
+- Sidebar endpoints require a loopback client or a paired LAN/Tailscale device. `POST` requests also require a same-origin write.
+- `GET /api/chat/sessions` returns `{sessions, current}`, where `current` is the started session id or `null`. Up to 30 local Claude Code transcripts with learner prompts are listed by descending modification time. Each entry has `{id,title,updated,started,prompts,entrypoint,desk,current}`. `updated` is the file mtime in local ISO format and `started` is the transcript's first entry timestamp or `null`. `desk` marks sessions that included desk context.
+- `POST /api/chat/switch` takes `{id}` and returns `{ok: true}`. It restores the transcript into the sidebar and the next send resumes that Claude Code session. Invalid ids return 400, missing transcripts 404, and a busy session 409.
+- `POST /api/chat/send` accepts `images`, an optional list of up to four `{data,media_type,label?}` entries. `data` is base64 with an optional `data:image/…;base64,` prefix. PNG, JPEG, WebP and GIF are supported, up to 3,750,000 bytes and 8,000 pixels per side per image. Labels can have up to 200 characters. `text` may be empty when an image is attached.
+- Sidebar user items include `images: [{id,label?}]` when they have attachments. Image bytes live in `<vault>/.claude/desk-images/` under content-based filenames. The sidebar state stores only the references and labels.
+- `GET /api/chat/image/{name}` serves a stored image with its media type, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, and `Cache-Control: private, max-age=31536000, immutable`. Invalid or missing names return 404.
