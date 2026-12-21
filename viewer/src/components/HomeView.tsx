@@ -91,7 +91,7 @@ export function HomeView({replace=replaceLocation}:{replace?:(url:string)=>void}
   const courses=data?.courses.filter(c=>c.kind!=='track')??[],tracks=sortTracks(data?.courses.filter(c=>c.kind==='track')??[]);
   // Continue wherever the last session was, a course or a track.
   const current=data?.courses.find(c=>c.id===data.last)??courses.find(c=>c.bookmark)??courses[0];
-  return <><DeskHeader home actions={<><a href="#/graph" title="知识图谱"><Icon name="graph"/>知识图谱</a><a href="#/settings" title="设置" aria-label="设置"><Icon name="settings"/></a></>}/><main className="home">
+  return <><DeskHeader home actions={<><a href="#/graph" title="知识图谱" aria-label="知识图谱"><Icon name="graph"/><span>知识图谱</span></a><a href="#/settings" title="设置" aria-label="设置"><Icon name="settings"/></a></>}/><main className="home">
     {error?<p role="alert" className="load-warning">课程加载失败：{error} <button onClick={()=>window.location.reload()}>重新加载</button></p>
       :!data?<p className="empty-state">正在整理课程…</p>
       :current?<ContinueCard course={current}/>:<button type="button" className="continue-card empty" onClick={()=>askClaude('我想开一门新课：')}><strong>开一门课</strong><span className="continue-go" aria-hidden="true"><Icon name="next" size={24}/></span></button>}
