@@ -1,3 +1,4 @@
+import { Icon } from './components/Icon';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getJson } from './lib/api';
 import type { Bookmark, CourseData, Unit } from './lib/types';
@@ -108,12 +109,12 @@ export function CourseApp() {
   function toggleFollow(){const next=!follow;setFollow(next);if(next&&data?.bookmark?.unit)navigate(data.bookmark.unit);}
   const materials=[...(data?.course.materials??[]),...cited.filter(sid=>!data?.course.materials.some(m=>m.id===sid)).map(id=>({id,title:id}))];
   const picker=<label className="unit-picker"><span className="sr-only">单元</span><select value={unit??''} onChange={e=>{if(e.target.value)navigate(e.target.value);}}><option value="" disabled>选择单元</option>{data?.units.map(u=><option key={u.id} value={u.id} disabled={!u.has_lesson}>{u.title}</option>)}</select></label>;
-  const course=<span className="crumb-course"><a href="#/outline">{data?.course.title??'课程'}</a><span className={`connection ${connected?'online':''}`} role="status" aria-label={connected?'实时连接已建立':'连接中，将自动重连'}/></span>;
+  const course=<span className="crumb-course"><a href="#/outline" title={`${data?.course.title??'课程'}目录`} aria-label={`${data?.course.title??'课程'}目录`}><Icon name="list"/><span>{data?.course.title??'课程'}</span></a><span className={`connection ${connected?'online':''}`} role="status" aria-label={connected?'实时连接已建立':'连接中，将自动重连'} title={connected?undefined:'连接中，将自动重连'}/></span>;
   return <div className={paneOpen?'course-app source-open':'course-app'} style={{'--pane-width':`${paneWidth}px`} as React.CSSProperties}>
     <DeskHeader ref={header} trail={[course,unit?picker:<span aria-current="page">{data?.course.kind==='track'?'支线':'目录'}</span>]} actions={<>
-      <button className={`follow-toggle ${follow?'enabled':''}`} aria-pressed={follow} onClick={toggleFollow} title="跟着学习对话翻到老师讲到的地方"><span aria-hidden="true"/>跟随</button>
-      <button aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}>原书</button>
-      <a href="/#/graph">图谱</a>
+      <button className={`follow-toggle ${follow?'enabled':''}`} aria-pressed={follow} onClick={toggleFollow} title="随授课进度翻页" aria-label="跟随"><Icon name="follow"/><span>跟随</span></button>
+      <button title="原书" aria-label="原书" aria-pressed={paneOpen} disabled={!materials.length&&!citation} onClick={()=>{setCitation(null);setPaneOpen(old=>!old);}}><Icon name="book"/><span>原书</span></button>
+      <a href="/#/graph" title="知识图谱" aria-label="图谱"><Icon name="graph"/><span>图谱</span></a>
     </>}/>
     <div className="course-content"><main>{error?<div className="empty-state" role="alert">课程加载失败：{error}<p><button onClick={()=>window.location.reload()}>重新加载</button></p></div>:!data?<p className="empty-state">正在打开课程…</p>:<LessonContext value={{unit:unit??'',openCite}}>{unit?<><LessonView key={unit} unit={unit} revision={revision[unit]??0} attemptRevision={attemptRevision[unit]??0} follow={follow} bookmark={data.bookmark}/><LessonContinue data={data} unit={unit}/><UnitPager units={data.units} unit={unit} track={data.course.kind==='track'}/></>:<OutlineView units={data.units} course={data.course}/>}</LessonContext>}</main></div>
     {paneOpen&&<PagePanel citation={citation} materials={materials} width={paneWidth} onWidth={width=>setPaneWidth(clampPaneWidth(width,room()))} headerHeight={headerHeight} onClose={closePanel}/>}

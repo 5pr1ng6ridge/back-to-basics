@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ASK_EVENT, CHAT_DRAFT_KEY } from '../lib/ask';
 import { ApiError, chatApi, chatImageHref, deviceApi, useChat, type ChatItem, type Decision, type Device, type DeviceList, type Mode, type PermissionItem, type SessionSummary, type ToolItem } from '../lib/chat';
@@ -61,7 +62,7 @@ export function DeskShell({children}:{children:ReactNode}) {
   return <DeskChatContext value={desk}><ChatWidth value={docked?width:0}><div className={`desk-shell${docked?' chat-docked':''}${side==='left'?' chat-left':''}`} style={{'--chat-width':`${width}px`} as React.CSSProperties}>{children}
     <LassoLayer/>
     {open?<ChatPanel chat={chat} docked={wide} side={side} onSide={changeSide} width={width} onWidth={resize} onClose={()=>toggle(false)}/>
-      :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏"><span aria-hidden="true" className="chat-glyph"/><span className="launcher-label">问 Claude</span></button>}
+      :<button type="button" className="chat-launcher" onClick={()=>toggle(true)} aria-label="打开 Claude 侧边栏" title="问 Claude"><Icon name="chat" size={20}/><span className="launcher-label">问 Claude</span></button>}
   </div></ChatWidth></DeskChatContext>;
 }
 
@@ -204,7 +205,7 @@ function DevicesPanel() {
 function ModeSwitch({mode,disabled,onChange}:{mode:Mode;disabled:boolean;onChange:(mode:Mode)=>void}) {
   const auto=mode==='auto';
   return <button type="button" className={`mode-switch${auto?' enabled':''}`} role="switch" aria-checked={auto} disabled={disabled} onClick={()=>onChange(auto?'ask':'auto')}
-    title={auto?'Claude 直接执行读写和命令，不逐次询问。点一下改成逐次询问。':'需要授权的操作会先问你。点一下改成自动执行。'}>
+    title={auto?'允许直接读写和执行命令，点按改为逐次询问':'需要授权时先问，点按改为自动执行'}>
     <span aria-hidden="true"/>{auto?'自动执行':'逐次询问'}
   </button>;
 }
@@ -364,7 +365,7 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
       <div className="chat-log" ref={log} role="log" aria-busy={chat.busy} onScroll={event=>{const el=event.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
         <LessonContext value={{unit:'',openCite,citeHref:citeHandler()?undefined:citePageHref}}>{body}</LessonContext>
       </div>
-      {sheet&&<div className="chat-sheet">{sheet}<button type="button" className="icon-button sheet-close" onClick={()=>setSheet(null)} aria-label="收起">×</button></div>}
+      {sheet&&<div className="chat-sheet">{sheet}<button type="button" className="icon-button sheet-close" onClick={()=>setSheet(null)} aria-label="收起" title="收起"><Icon name="close" size={17}/></button></div>}
       <div className="chat-foot">
         {chat.status!=='local-only'&&chat.status!=='pair'&&<form className="chat-compose" onSubmit={event=>{event.preventDefault();void send();}}>
           {(lasso.snips.length>0||lasso.note)&&<div className="chat-snips">
@@ -374,11 +375,11 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
           </div>}
           {selection&&<div className="chat-context"><span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span></div>}
           <div className="chat-input">
-            <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder={lasso.snips.length?'想问这块什么？不写也行':'问点什么，或者说「记一下：…」'} enterKeyHint="send"
+            <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder={lasso.snips.length?'补一句？不写也行':'问 Claude…'} enterKeyHint="send"
               onChange={event=>changeDraft(event.target.value)}
               onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
             {chat.busy?<button type="button" className="send stop" onClick={()=>void act(chatApi.stop)} aria-label="停止" title="停止"><span aria-hidden="true"/></button>
-              :<button type="submit" className="send" disabled={!usable||sending||(!draft.trim()&&!lasso.snips.length)} aria-label="发送" title="发送（Enter）"><span aria-hidden="true">↑</span></button>}
+              :<button type="submit" className="send" disabled={!usable||sending||(!draft.trim()&&!lasso.snips.length)} aria-label="发送" title="发送（Enter）"><Icon name="send" size={17}/></button>}
           </div>
           {error&&<p className="error" role="alert">{error}</p>}
         </form>}
@@ -387,9 +388,9 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
           {ready&&<button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} aria-label={attach?`附带当前页面：${label}`:'不附带当前页面'} title={attach?'附带当前页面，点一下取消':'不附带当前页面，点一下附带'}>{attach?label:'不附带页面'}</button>}
           <span className="chat-bar-gap"/>
           {ready&&<LassoButton disabled={!usable} label="圈一块发给 Claude" onStart={()=>{if(!docked)onClose();}}/>}
-          {ready&&<button type="button" className="bar-button" onClick={startNew} disabled={busy} title="开一段新对话；现在这段以后可以在「⋯」→「历史对话」里接着聊">新对话</button>}
+          {ready&&<button type="button" className="icon-button" onClick={startNew} disabled={busy} aria-label="新对话" title="新对话"><Icon name="compose" size={17}/></button>}
           <div className="chat-more" ref={more}>
-            <button type="button" className="icon-button" aria-label="更多" aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(old=>!old)}>⋯{ready&&!chat.connected&&<i className="offline-dot" aria-hidden="true"/>}</button>
+            <button type="button" className="icon-button" aria-label="更多" title="更多" aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(old=>!old)}>⋯{ready&&!chat.connected&&<i className="offline-dot" aria-hidden="true"/>}</button>
             {menu&&<div className="chat-menu" role="menu" aria-label="更多">
               <p className="chat-menu-info"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/>{chat.model??'Claude'}{chat.access==='lan'&&chat.device&&` · ${chat.device.name}`}<span className="sr-only">{chat.connected?'，已连接':'，正在连接'}</span></p>
               {ready&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='history'} onClick={()=>pick('history')}>历史对话</button>}
@@ -400,7 +401,7 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
               {onSide&&<button type="button" role="menuitem" onClick={()=>{onSide(side==='left'?'right':'left');setMenu(false);}}>{side==='left'?'停靠到右边':'停靠到左边'}</button>}
             </div>}
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="收起侧边栏" title="收起"><Icon name="close" size={17}/></button>
         </div>
       </div>
     </aside></>;

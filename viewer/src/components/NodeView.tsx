@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { nodeHref } from '../lib/markdown';
 import { kindName, statusLabel, useFocusRefresh } from '../lib/nodes';
@@ -62,7 +63,7 @@ export function NodeView({id}:{id:string}) {
   useLayoutEffect(()=>{window.scrollTo(0,0);},[id]);
   useEffect(()=>{if(node)document.title=`${node.title} · 学习书桌`;},[node]);
   const obsidian=node?.vault?`obsidian://open?${new URLSearchParams({vault:node.vault,file:node.path}).toString().replaceAll('+','%20')}`:null;
-  return <><DeskHeader trail={[<a href="/#/graph">图谱</a>,<span aria-current="page">{node?kindName(node.kind):'节点'}</span>]} actions={<>{obsidian&&<a href={obsidian}>Obsidian ↗</a>}<a href={`/#/graph?at=${encodeURIComponent(id)}`}>在图谱中定位</a></>}/>
+  return <><DeskHeader trail={[<a href="/#/graph">图谱</a>,<span aria-current="page">{node?kindName(node.kind):'节点'}</span>]} actions={<>{obsidian&&<a href={obsidian}>Obsidian ↗</a>}<a href={`/#/graph?at=${encodeURIComponent(id)}`} title="在图谱中定位" aria-label="在图谱中定位"><Icon name="graph"/><span>在图谱中定位</span></a></>}/>
     <main className="node-main">{missing?<div className="empty-state" role="alert">找不到这个节点，可能已经改名或删除。<p><a href="/">回到书桌首页</a></p></div>
       :!node?(error?<p role="alert" className="load-warning">节点加载失败：{error} <button onClick={load}>重新加载</button></p>:<p className="empty-state">正在打开…</p>)
       :<article className="node-page">

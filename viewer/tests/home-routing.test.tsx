@@ -37,3 +37,16 @@ describe('vault home and routing',()=>{
     expect(legacyDestination(data,'')).toBeNull();expect(legacyDestination({...data,last:null},'#/outline')).toBeNull();expect(legacyDestination(data,'#/unknown')).toBeNull();
   });
 });
+
+it('keeps one labeled graph link and an icon-only home link on the desk',async()=>{
+  window.history.replaceState(null,'','/');
+  vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response(JSON.stringify(data)))));
+  render(<HomeView/>);
+  await screen.findByRole('heading',{name:'线性代数'});
+  const home=screen.getByRole('link',{name:'主页'});
+  expect(home.getAttribute('href')).toBe('/');
+  expect(home.querySelector('svg')).toBeTruthy();
+  expect(home.textContent).toBe('');
+  expect(screen.getByRole('link',{name:'知识图谱'}).getAttribute('href')).toBe('#/graph');
+  expect(screen.getByRole('link',{name:'设置'}).getAttribute('href')).toBe('#/settings');
+});

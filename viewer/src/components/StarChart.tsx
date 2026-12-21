@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { graphHref, type StarMap } from '../lib/network';
 import { nodeHref } from '../lib/markdown';
@@ -95,16 +96,16 @@ export function StarChart({
           基础 <span>⟶</span> 延伸
         </div>
         <div className="star-tools">
-          <button onClick={() => zoom(1 / 1.35)} aria-label="缩小" disabled={camera.zoom <= 0.3}>
+          <button onClick={() => zoom(1 / 1.35)} title="缩小" aria-label="缩小" disabled={camera.zoom <= 0.3}>
             −
           </button>
           <output aria-label="缩放比例">{Math.round(camera.zoom * 100)}%</output>
-          <button onClick={() => zoom(1.35)} aria-label="放大" disabled={camera.zoom >= 10}>
+          <button onClick={() => zoom(1.35)} title="放大" aria-label="放大" disabled={camera.zoom >= 10}>
             ＋
           </button>
           <button onClick={() => setCamera(home)}>适配全图</button>
-          <button onClick={() => void toggleFull()} aria-pressed={expanded}>
-            {expanded ? '退出全屏' : '全屏'}
+          <button onClick={() => void toggleFull()} aria-pressed={expanded} aria-label={expanded?'退出全屏':'全屏'} title={expanded?'退出全屏':'全屏'}>
+            <Icon name={expanded?'shrink':'expand'} size={16}/>
           </button>
         </div>
       </div>
