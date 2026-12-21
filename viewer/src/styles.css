@@ -105,9 +105,9 @@ body:has(.star-panel.expanded){overflow:hidden}.star-top,.star-foot{padding:11px
 
 /* Sidebar on iPad: follow the visible viewport so the on-screen keyboard never covers the message box. */
 .chat-panel{top:var(--vv-top,0);bottom:auto;height:var(--vv-height,100dvh)}
-.mode-switch{display:flex;align-items:center;gap:7px;border:0;padding:4px 0;background:transparent;font-size:.82rem;color:var(--muted);white-space:nowrap}.mode-switch:hover:enabled{background:transparent;color:var(--ink)}
-.mode-switch span{width:24px;height:14px;background:var(--sunk);position:relative;flex:none}.mode-switch span:after{content:"";position:absolute;top:3px;left:3px;width:8px;height:8px;background:var(--muted)}
-.mode-switch.enabled{color:var(--warning)}.mode-switch.enabled span{background:var(--warning-wash)}.mode-switch.enabled span:after{left:13px;background:var(--warning)}
+
+
+
 .chat-devices{padding:10px 16px 12px;font-size:.84rem;line-height:1.6}.chat-devices>p{margin:0 0 8px}.chat-devices>.chat-banner{margin-bottom:8px}
 .chat-devices h3{font-size:.82rem;margin:14px 0 4px}.chat-devices ul{list-style:none;margin:0;padding:0}.chat-devices li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}.chat-devices li small{display:block;color:var(--muted);font-size:.8rem}.chat-devices li button{flex:none;font-size:.8rem}
 .device-url{display:block;margin:4px 0;padding:4px 8px;background:var(--surface);user-select:all;overflow-wrap:anywhere}
@@ -208,7 +208,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .send:hover:enabled{background:var(--accent);filter:brightness(1.12)}.send:disabled{opacity:.35}
 .send.stop span{width:10px;height:10px;background:currentColor}
 .chat-bar{display:flex;align-items:center;gap:3px;min-width:0;margin-top:6px}
-.chat-bar .mode-switch{flex:none;padding:2px 4px 2px 2px}
+.chat-bar 
 .chat-bar .context-chip{flex:0 1 auto;min-width:0;display:block;line-height:1.9;padding:0 10px}
 .chat-bar-gap{flex:1 1 0;min-width:0}
 .bar-button{flex:none;padding:.2em .7em;font-size:.82rem;background:transparent;color:var(--muted)}.bar-button:hover:enabled{color:var(--ink);background:var(--accent-wash)}
@@ -342,7 +342,7 @@ button,.header-actions>a,.brand,.crumb-course a,.home-links a:last-child,.chat-l
 .icon-button,.send,.snip-remove,.key-list button,.key-add button,.star-tools button[aria-label]{border-radius:50%}
 .math-toolbar.docked button,.math-toolbar button{border-radius:999px}
 :is(.chat-menu,.settings nav,.chat-history) button,button.continue-card,.context-chip button{border-radius:0}
-.mode-switch span{border-radius:999px}.mode-switch span:after{border-radius:50%}
+
 .chat-suggestions button{padding:.55em 1.1em}
 .header-actions>button,.header-actions>a{padding:0 12px}
 @media(max-width:760px){.header-actions>button,.header-actions>a{width:40px;padding:0;border-radius:50%}}
@@ -362,3 +362,11 @@ button,.header-actions>a,.brand,.crumb-course a,.home-links a:last-child,.chat-l
 @media(forced-colors:active){.widget-card,.continue-card,.capture,.home-course,.unit-pager a,.callout,.chat-panel,.page-panel,.chat-menu,.chat-sheet,.star-panel,.key-list li{border:1px solid CanvasText}}
 body:has(.math-dock) .chat-launcher{visibility:hidden}
 .home .capture textarea{background:var(--page);padding:.45em .7em;box-shadow:var(--shadow-in)}
+
+/* 自动执行 lives in the ⋯ menu as a small toggle; on uses the warning colour because Claude then acts without asking. */
+.chat-menu .menu-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.chat-menu .menu-toggle[aria-checked]{color:var(--ink);font-weight:inherit}
+.menu-toggle .toggle{position:relative;flex:none;width:26px;height:15px;border-radius:999px;background:var(--line)}
+.menu-toggle .toggle::after{content:"";position:absolute;top:3px;left:3px;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.menu-toggle[aria-checked=true] .toggle{background:var(--warning-wash)}.menu-toggle[aria-checked=true] .toggle::after{left:14px;background:var(--warning)}
+@media(prefers-reduced-motion:no-preference){.menu-toggle .toggle::after{transition:left .15s var(--ease)}}

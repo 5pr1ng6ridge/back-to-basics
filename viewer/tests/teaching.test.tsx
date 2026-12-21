@@ -50,7 +50,8 @@ describe('继续 button',()=>{
     fireEvent.click(screen.getByRole('button',{name:'继续'}));
     await screen.findByRole('textbox',{name:'给 Claude 的消息'});
     expect(posts('/api/chat/send')).toEqual([{text:'继续',context:{page:'lesson',course:'ila',unit:'u1'}}]);
-    expect(MockEventSource.instances).toHaveLength(1);
+    // The stream opens after the panel's first snapshot request, which can land after the box renders.
+    await waitFor(()=>expect(MockEventSource.instances).toHaveLength(1));
   });
   it('keeps the lesson in view on a narrow screen and says when Claude has answered',async()=>{
     wide(false);serve(()=>json({ok:true,context:'单元u1'}));

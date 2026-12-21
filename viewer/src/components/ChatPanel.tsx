@@ -204,12 +204,11 @@ function DevicesPanel() {
   </section>;
 }
 
-function ModeSwitch({mode,disabled,onChange}:{mode:Mode;disabled:boolean;onChange:(mode:Mode)=>void}) {
+// In the ⋯ menu: on = Claude reads, writes and runs commands without asking each time. The menu stays open so the change shows.
+function ModeItem({mode,disabled,onChange}:{mode:Mode;disabled:boolean;onChange:(mode:Mode)=>void}) {
   const auto=mode==='auto';
-  return <button type="button" className={`mode-switch${auto?' enabled':''}`} role="switch" aria-checked={auto} disabled={disabled} onClick={()=>onChange(auto?'ask':'auto')}
-    title={auto?'允许直接读写和执行命令，点按改为逐次询问':'需要授权时先问，点按改为自动执行'}>
-    <span aria-hidden="true"/>{auto?'自动执行':'逐次询问'}
-  </button>;
+  return <button type="button" role="menuitemcheckbox" className="menu-toggle" aria-checked={auto} disabled={disabled} onClick={()=>onChange(auto?'ask':'auto')}
+    title={auto?'直接读写和执行命令，不逐次询问':'需要授权时先问你'}>自动执行<span className="toggle" aria-hidden="true"/></button>;
 }
 
 // Every conversation Claude Code kept for this vault, newest first; picking one brings back its messages and continues it.
@@ -390,7 +389,6 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
           {error&&<p className="error" role="alert">{error}</p>}
         </form>}
         <div className="chat-bar">
-          {ready&&<ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>}
           {ready&&<button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} aria-label={attach?`附带当前页面：${label}`:'不附带当前页面'} title={attach?'附带当前页面，点一下取消':'不附带当前页面，点一下附带'}>{attach?label:'不附带页面'}</button>}
           <span className="chat-bar-gap"/>
           {ready&&<button type="button" className="icon-button" aria-pressed={math} onClick={toggleMath} aria-label="公式快捷栏" title="公式快捷栏"><Icon name="sigma" size={17}/></button>}
@@ -400,6 +398,7 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
             <button type="button" className="icon-button" aria-label="更多" title="更多" aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(old=>!old)}>⋯{ready&&!chat.connected&&<i className="offline-dot" aria-hidden="true"/>}</button>
             {menu&&<div className="chat-menu" role="menu" aria-label="更多">
               <p className="chat-menu-info"><span className={`connection ${chat.connected?'online':''}`} aria-hidden="true"/>{chat.model??'Claude'}{chat.access==='lan'&&chat.device&&` · ${chat.device.name}`}<span className="sr-only">{chat.connected?'，已连接':'，正在连接'}</span></p>
+              {ready&&<ModeItem mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>}
               {ready&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='history'} onClick={()=>pick('history')}>历史对话</button>}
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='terminal'} onClick={()=>pick('terminal')}>终端</button>}
               {local&&<button type="button" role="menuitemcheckbox" aria-checked={sheetKind==='devices'} onClick={()=>pick('devices')}>设备</button>}

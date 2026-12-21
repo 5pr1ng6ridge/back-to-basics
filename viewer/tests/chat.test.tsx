@@ -113,12 +113,14 @@ describe('sidebar',()=>{
     serve({...base,full:true,ready:true,root:'/vault',access:'local',device:null});
     render(<DeskShell><p>页面</p></DeskShell>);
     fireEvent.click(screen.getByRole('button',{name:'打开 Claude 侧边栏'}));
-    const toggle=await screen.findByRole('switch',{name:'自动执行'});
+    await screen.findByRole('textbox',{name:'给 Claude 的消息'});
+    fireEvent.click(screen.getByRole('button',{name:'更多'}));
+    const toggle=await screen.findByRole('menuitemcheckbox',{name:'自动执行'});
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(toggle);
     await waitFor(()=>expect(posted('/api/chat/mode')).toEqual({mode:'ask'}));
     act(()=>MockEventSource.instances[0].emit({version:2,mode:'ask',items:[{id:'n1',v:2,kind:'notice',text:'已切换为逐次询问：需要授权的操作会先问你。',tone:'info'}]}));
-    expect(screen.getByRole('switch',{name:'逐次询问'}).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemcheckbox',{name:'自动执行'}).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByText('已切换为逐次询问：需要授权的操作会先问你。')).toBeTruthy();
   });
   it('asks an unpaired device for the code, then opens the conversation',async()=>{
@@ -196,7 +198,9 @@ describe('sidebar',()=>{
     await screen.findByRole('textbox',{name:'给 Claude 的消息'});
     expect(container.querySelector('aside.chat-panel h2')).toBeNull();
     const bar=container.querySelector('.chat-bar') as HTMLElement;
-    for(const name of ['自动执行','新对话','更多','收起侧边栏'])expect(bar.contains(screen.getByRole(name==='自动执行'?'switch':'button',{name})) ).toBe(true);
+    for(const name of ['新对话','更多','收起侧边栏'])expect(bar.contains(screen.getByRole('button',{name}))).toBe(true);
+    // 自动执行 sits in the ⋯ menu, not in the bar.
+    expect(screen.queryByRole('switch')).toBeNull();expect(screen.queryByRole('menuitemcheckbox',{name:'自动执行'})).toBeNull();
     expect(bar.contains(screen.getByRole('button',{name:/^附带当前页面/}))).toBe(true);
     // The menu shows the model, opens 终端 above the box, and Escape closes only the menu.
     fireEvent.click(screen.getByRole('button',{name:'更多'}));
