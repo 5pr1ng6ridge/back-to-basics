@@ -3,8 +3,11 @@ import { ApiError } from '../lib/chat';
 import { DeskChatContext } from '../lib/deskChat';
 import { teachingApi, type TeachingSettings } from '../lib/teaching';
 import { DeskHeader } from './DeskHeader';
+import { MathKeysEditor } from './MathKeysEditor';
+import { getJson } from '../lib/api';
+import type { Courses } from '../lib/types';
 
-const MAIN='main',NEW='new';
+const MAIN='main',NEW='new',KEYS='keys:';
 interface Draft {name:string;hint:string;prompt:string}
 // What the server has for the selected entry; a new mode starts empty.
 function savedDraft(data:TeachingSettings,id:string):Draft {
@@ -20,6 +23,8 @@ export function SettingsView() {
   const [at,setAt]=useState(MAIN),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(''),[confirm,setConfirm]=useState(false);
   const load=useCallback(()=>{void teachingApi.get().then(value=>{setData(value);setFailure(null);}).catch(e=>setFailure({text:(e as Error).message,pair:e instanceof ApiError&&e.pair}));},[]);
   useEffect(load,[load]);
+  const [courses,setCourses]=useState<{id:string;title:string}[]>([]);
+  useEffect(()=>{void getJson<Courses>('/api/courses').then(value=>setCourses(value.courses.map(c=>({id:c.id,title:c.title})))).catch(()=>{/* The prompts stay editable without the course list. */});},[]);
   useEffect(()=>{setConfirm(false);setError('');setDone('');},[at]);
   useEffect(()=>{if(!confirm)return;const timer=setTimeout(()=>setConfirm(false),4000);return ()=>clearTimeout(timer);},[confirm]);
   const dirty=(id:string)=>!!data&&!!drafts[id]&&!same(drafts[id],savedDraft(data,id)),unsaved=Object.keys(drafts).some(dirty);
@@ -31,6 +36,7 @@ export function SettingsView() {
   const header=<DeskHeader trail={[<span key="here" aria-current="page">设置</span>]}/>;
   if(!data)return <>{header}<main className="settings">{failure?<div className="empty-state" role="alert"><p>{failure.pair?'这台设备还没配对，配对后才能改设置。':`设置没能打开：${failure.text}`}</p>
     <p>{failure.pair&&<button type="button" className="primary" onClick={desk.show}>去配对</button>} <button type="button" onClick={load}>重试</button></p></div>:<p className="empty-state">正在打开设置…</p>}</main></>;
+  const keyCourse=at.startsWith(KEYS)?courses.find(c=>KEYS+c.id===at):undefined;
   const mode=data.modes.find(m=>m.id===at),draft=drafts[at]??savedDraft(data,at),limits=data.limits;
   const edit=(change:Partial<Draft>)=>{setDone('');setDrafts(old=>({...old,[at]:{...draft,...change}}));};
   async function run(action:()=>Promise<TeachingSettings&{saved?:string}>,message:string,next?:string) {
@@ -55,9 +61,10 @@ export function SettingsView() {
         <h2>授课模式</h2>
         <ul>{data.modes.map(m=>entry(m.id,m.name,m.hint))}{(at===NEW||drafts[NEW])&&entry(NEW,drafts[NEW]?.name.trim()||'新模式')}</ul>
         <button type="button" className="quiet" onClick={()=>setAt(NEW)}>新增模式</button>
+        {courses.length>0&&<><h2>公式快捷栏</h2><ul>{courses.map(c=>entry(KEYS+c.id,c.title))}</ul></>}
         <label className="default-mode">默认模式<select value={data.default} disabled={busy} onChange={event=>{const id=event.target.value;setError('');void teachingApi.setDefault(id).then(setData).catch(e=>setError((e as Error).message));}}>{data.modes.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
       </nav>
-      <form className="settings-editor" onSubmit={event=>{event.preventDefault();void save();}}>
+      {keyCourse?<MathKeysEditor key={keyCourse.id} course={keyCourse}/>:<form className="settings-editor" onSubmit={event=>{event.preventDefault();void save();}}>
         {at!==MAIN&&<div className="settings-names"><label>名称<input value={draft.name} maxLength={limits.name} onChange={event=>edit({name:event.target.value})}/></label>
           <label>一句话说明<input value={draft.hint} maxLength={limits.hint} onChange={event=>edit({hint:event.target.value})}/></label></div>}
         <label>{at===MAIN?'主提示词':'提示词'}<textarea value={draft.prompt} maxLength={at===MAIN?limits.main:limits.prompt} spellCheck={false} onChange={event=>edit({prompt:event.target.value})}/></label>
@@ -68,7 +75,7 @@ export function SettingsView() {
           {done&&<span className="muted" role="status">{done}</span>}
         </div>
         {error&&<p className="error" role="alert">{error}</p>}
-      </form>
+      </form>}
     </div>
   </main></>;
 }

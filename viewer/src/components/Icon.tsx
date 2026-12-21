@@ -13,6 +13,7 @@ const paths={
   add:'M4 12h16M12 4v16',
   send:'M12 20V4m-7 7 7-7 7 7',
   save:'M4 12l5 5L20 6',
+  sigma:'M18 5H6l6 7-6 7h12',
   expand:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   shrink:'M9 3v6H3m12-6v6h6m0 6h-6v6M3 15h6v6',
 };

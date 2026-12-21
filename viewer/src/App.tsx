@@ -16,6 +16,7 @@ import { PagePanel, clampPaneWidth, readPaneWidth } from './components/PagePanel
 import { ChatWidth, DeskShell } from './components/ChatPanel';
 import { DeskHeader } from './components/DeskHeader';
 import { setCiteHandler } from './lib/deskContext';
+import { setCourseKeys } from './lib/mathkeys';
 function unitFromHash(hash:string):string|null {try {return /^#\/lesson\/([^/]+)$/.test(hash)?decodeURIComponent(hash.slice('#/lesson/'.length)):null;}catch{return null;}}
 function navigate(unit:string){window.location.hash=`/lesson/${encodeURIComponent(unit)}`;}
 const lessonHref=(id:string)=>`#/lesson/${encodeURIComponent(id)}`;
@@ -105,6 +106,10 @@ export function CourseApp() {
     const reload=()=>void getJson<CourseData>('api/course').then(value=>setData(old=>old?{...old,course:value.course}:old)).catch(()=>{/* Keep what is shown. */});
     window.addEventListener(CHANGED_EVENT,reload);return ()=>window.removeEventListener(CHANGED_EVENT,reload);
   },[]);
+  // The sidebar sits outside the course page; it offers the same formula keys as the answer boxes.
+  const keys=data?.course.math_keys;
+  useEffect(()=>{setCourseKeys(keys);},[keys]);
+  useEffect(()=>()=>setCourseKeys(null),[]);
   const unit=unitFromHash(hash);
   function toggleFollow(){const next=!follow;setFollow(next);if(next&&data?.bookmark?.unit)navigate(data.bookmark.unit);}
   const materials=[...(data?.course.materials??[]),...cited.filter(sid=>!data?.course.materials.some(m=>m.id===sid)).map(id=>({id,title:id}))];

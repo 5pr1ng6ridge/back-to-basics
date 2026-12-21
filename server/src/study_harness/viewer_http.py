@@ -26,7 +26,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from starlette.routing import Route
 
-from . import labels, paths, store, teaching
+from . import labels, mathkeys, paths, store, teaching
 from .context import Course, Study
 
 log = logging.getLogger("study_harness.viewer_http")
@@ -310,7 +310,8 @@ def create_app(course_or_study) -> Starlette:
         mode, available = teaching.course_selection(study.root, course.id)
         data = {"id": course.id, "title": meta["title"], "kind": meta.get("kind", "course"),
                 "rigor": meta.get("rigor", "undergrad"), "materials": materials,
-                "teaching": {"mode": mode["id"], "modes": teaching.mode_summaries(available)}}
+                "teaching": {"mode": mode["id"], "modes": teaching.mode_summaries(available)},
+                "math_keys": mathkeys.read(course)}
         if data["kind"] == "track":
             from .course import track_fields
             data.update(track_fields(study, meta))
@@ -584,6 +585,15 @@ def create_app(course_or_study) -> Starlette:
             if cid not in study.course_ids():
                 return JSONResponse({"error": "找不到该课程。"}, status_code=404)
             teaching.set_course_mode(root, cid, mode)
+        elif action == "keys":
+            cid = body.get("course")
+            if not isinstance(cid, str):
+                raise ValueError("课程 id 必须是字符串。")
+            if cid not in study.course_ids():
+                return JSONResponse({"error": "找不到该课程。"}, status_code=404)
+            if "keys" not in body:
+                raise ValueError("需要提供 keys；恢复默认请传 null。")
+            return JSONResponse({"course": cid, "math_keys": mathkeys.save(Course(study, cid), body["keys"])})
         result = teaching.settings(root)
         if saved is not None:
             result["saved"] = saved
@@ -593,7 +603,7 @@ def create_app(course_or_study) -> Starlette:
         if (denied := chat_denied(request, write=True)) is not None:
             return denied
         action = request.path_params["action"]
-        if action not in {"main", "mode", "remove", "default", "course"}:
+        if action not in {"main", "mode", "remove", "default", "course", "keys"}:
             return JSONResponse({"error": "未知操作。"}, status_code=404)
         try:
             return await run_in_threadpool(update_teaching, action, await chat_body(request))

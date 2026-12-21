@@ -127,6 +127,21 @@
       "enum": ["active", "paused", "done"],
       "default": "active"
     },
+    "math_keys": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "Formula shortcut keys for the desk's answer boxes and sidebar; absent means the built-in set. # marks a slot in insert.",
+      "items": {
+        "type": "object",
+        "required": ["tex"],
+        "additionalProperties": false,
+        "properties": {
+          "tex": {"type": "string", "minLength": 1, "maxLength": 120},
+          "insert": {"type": "string", "minLength": 1, "maxLength": 160},
+          "label": {"type": "string", "minLength": 1, "maxLength": 16}
+        }
+      }
+    },
     "promoted": {
       "type": "string",
       "format": "date",

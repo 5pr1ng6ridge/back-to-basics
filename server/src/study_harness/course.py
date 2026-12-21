@@ -8,7 +8,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import context, labels, notes, paths, schemas, store, teaching
+from . import context, labels, mathkeys, notes, paths, schemas, store, teaching
 from .context import Course
 
 
@@ -237,6 +237,7 @@ def _course_get(selected: Course) -> dict:
                          "rigor": meta.get("rigor", "undergrad"), "language": meta.get("language", "zh"),
                          "materials": materials},
               "teaching": {"mode": mode["id"], "name": mode["name"], "prompt": mode["prompt"]},
+              "math_keys": mathkeys.read(selected),
               "units": units, "bookmark": progress.get("bookmark"), "due": 0, "pending": 0,
               "invalid": invalid, "viewer": None, "kind": selected.kind,
               "others": [{"id": cid, "title": other.meta().get("title", cid),

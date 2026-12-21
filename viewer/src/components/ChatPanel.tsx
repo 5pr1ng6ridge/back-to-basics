@@ -6,9 +6,11 @@ import { DeskChatContext, phaseLabels, type DeskChat } from '../lib/deskChat';
 import { citeHandler, contextLabel, deskContext, locate, type DeskContext } from '../lib/deskContext';
 import { clearNote, lassoState, removeSnip, useLasso } from '../lib/lasso';
 import { LassoButton, LassoLayer } from './Lasso';
+import { MathBar, useSnippetInsert } from './MathKeys';
+import { INLINE, useMathKeys } from '../lib/mathkeys';
 import { LessonContext, Markdown } from './Markdown';
 
-const OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width',SIDE_KEY='study-chat-side';
+const MATH_KEY='study-chat-math',OPEN_KEY='study-chat-open',DRAFT_KEY=CHAT_DRAFT_KEY,WIDTH_KEY='study-chat-width',SIDE_KEY='study-chat-side';
 // Which edge of the window the sidebar sits on; the source pane always stays on the right.
 export type Side='left'|'right';
 function stored(key:string):string {try {return localStorage.getItem(key)??'';} catch {return '';}}
@@ -270,6 +272,7 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
   const [attach,setAttach]=useState(true),[selection,setSelection]=useState(''),[label,setLabel]=useState(''),[context,setContext]=useState<DeskContext>(()=>locate());
   const [sheetKind,setSheet]=useState<Sheet|null>(null),[menu,setMenu]=useState(false),lasso=useLasso();
   const panel=useRef<HTMLElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),more=useRef<HTMLDivElement>(null),stick=useRef(true);
+  const [math,setMath]=useState(()=>stored(MATH_KEY)==='1'),keys=useMathKeys();
   const closeMenu=useCallback(()=>setMenu(false),[]);
   useDismiss(menu,more,closeMenu);
   // The box grows with the text (up to 40% of the screen) instead of reserving three empty lines.
@@ -278,6 +281,8 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
     box.style.height='auto';if(box.scrollHeight>0)box.style.height=`${Math.min(box.scrollHeight+2,window.innerHeight*.4)}px`;
   },[draft,chat.status]);
   const changeDraft=(value:string)=>{setDraft(value);store(DRAFT_KEY,value);};
+  const insert=useSnippetInsert(draft,changeDraft,input);
+  const toggleMath=()=>setMath(old=>{store(MATH_KEY,old?'':'1');return !old;});
   useVisibleViewport(panel);
   // On touch screens focusing the box would pop the keyboard over the page the moment the panel opens.
   useEffect(()=>{if(!window.matchMedia?.('(pointer: coarse)').matches)input.current?.focus();},[]);
@@ -374,10 +379,11 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
             {lasso.note&&<p className="lasso-note" role="status">{lasso.note}</p>}
           </div>}
           {selection&&<div className="chat-context"><span className="context-chip on selection" title={selection}>引用选中：{selection.length>24?selection.slice(0,24)+'…':selection}<button type="button" aria-label="不引用选中的文字" onClick={()=>setSelection('')}>×</button></span></div>}
+          {math&&<MathBar keys={keys} onInsert={insert} disabled={!usable}/>}
           <div className="chat-input">
             <textarea ref={input} aria-label="给 Claude 的消息" rows={1} value={draft} disabled={!usable} placeholder={lasso.snips.length?'补一句？不写也行':'问 Claude…'} enterKeyHint="send"
               onChange={event=>changeDraft(event.target.value)}
-              onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
+              onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='m'){event.preventDefault();insert(INLINE);return;}if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();void send();}}}/>
             {chat.busy?<button type="button" className="send stop" onClick={()=>void act(chatApi.stop)} aria-label="停止" title="停止"><span aria-hidden="true"/></button>
               :<button type="submit" className="send" disabled={!usable||sending||(!draft.trim()&&!lasso.snips.length)} aria-label="发送" title="发送（Enter）"><Icon name="send" size={17}/></button>}
           </div>
@@ -387,6 +393,7 @@ export function ChatPanel({chat,docked,onClose,width=0,onWidth,side='right',onSi
           {ready&&<ModeSwitch mode={chat.mode} disabled={!usable} onChange={mode=>void act(()=>chatApi.setMode(mode))}/>}
           {ready&&<button type="button" className={`context-chip${attach?' on':''}`} aria-pressed={attach} onClick={()=>setAttach(old=>!old)} aria-label={attach?`附带当前页面：${label}`:'不附带当前页面'} title={attach?'附带当前页面，点一下取消':'不附带当前页面，点一下附带'}>{attach?label:'不附带页面'}</button>}
           <span className="chat-bar-gap"/>
+          {ready&&<button type="button" className="icon-button" aria-pressed={math} onClick={toggleMath} aria-label="公式快捷栏" title="公式快捷栏"><Icon name="sigma" size={17}/></button>}
           {ready&&<LassoButton disabled={!usable} label="圈一块发给 Claude" onStart={()=>{if(!docked)onClose();}}/>}
           {ready&&<button type="button" className="icon-button" onClick={startNew} disabled={busy} aria-label="新对话" title="新对话"><Icon name="compose" size={17}/></button>}
           <div className="chat-more" ref={more}>

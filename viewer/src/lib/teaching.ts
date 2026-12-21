@@ -1,3 +1,4 @@
+import type { MathKey } from './mathkeys';
 // How Claude teaches: one main prompt plus named modes, editable on the settings page (server: teaching.py).
 import { post, read } from './chat';
 
@@ -13,4 +14,5 @@ export const teachingApi={
   remove:(id:string)=>post<Saved>('/api/teaching/remove',{id}),
   setDefault:(id:string)=>post<Saved>('/api/teaching/default',{id}),
   course:(course:string,mode:string)=>post<Saved>('/api/teaching/course',{course,mode}),
+  keys:(course:string,keys:MathKey[]|null)=>post<{course:string;math_keys:MathKey[]|null}>('/api/teaching/keys',{course,keys}),
 };

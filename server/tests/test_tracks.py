@@ -227,7 +227,7 @@ def test_capture_sources_and_http_track_contract(course):
         assert client.get('/c/basis/api/course').json()['course'] == {
             'id': 'basis', 'title': '空间的基', 'kind': 'track', 'rigor': 'undergrad', 'materials': [],
             'goal': '区分张成与独立', 'status': 'paused', 'origin': origin,
-            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(vault.root))}}
+            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(vault.root))}, 'math_keys': None}
         fragment = client.get('/api/node/' + seed['id']).json()
         assert fragment['from'] == {'course': 'demo', 'unit': 'u1', 'course_title': '演示课程', 'title': '线性组合'}
         assert fragment['branches'] == [{'id': 'basis', 'title': '空间的基', 'status': 'paused',

@@ -224,7 +224,7 @@ def test_multi_course_routes_and_empty_home(prepared, monkeypatch):
         assert {c['id'] for c in data['courses']} == {'demo', 'other'}
         assert client.get('/c/other/api/course').json()['course'] == {
             'id': 'other', 'title': '另一课程', 'kind': 'course', 'rigor': 'undergrad', 'materials': [],
-            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(prepared.study.root))}}
+            'teaching': {'mode': 'interactive', 'modes': teaching.mode_summaries(teaching.modes(prepared.study.root))}, 'math_keys': None}
         assert client.get('/c/other/api/lesson/u1').json()['md'] == '# Other lesson'
         assert prepared.study.active_id() == 'demo'
         for endpoint in ('/api/course', '/api/lesson/u1', '/api/events'):

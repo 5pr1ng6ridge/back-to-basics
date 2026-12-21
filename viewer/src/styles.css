@@ -311,3 +311,19 @@ main.settings{max-width:1120px}.settings h1{font-family:"Noto Serif SC","Songti 
 .chat-suggestions button{background:var(--page)}.chat-suggestions button:hover:enabled{background:var(--accent-wash)}
 .crumb-course .connection.online{display:none}
 .chat-menu{background:var(--sunk)}.chat-menu button:hover:enabled,.chat-menu a:hover{background:var(--page)}.chat-menu-info{color:var(--muted)}
+
+/* Formula keys: above the answer box, behind Σ in the sidebar, and over the on-screen keyboard on touch screens. */
+.math-toolbar button:hover:enabled{background:var(--accent-wash)}
+.math-dock{position:fixed;top:0;left:0;right:0;z-index:45;will-change:transform}
+.math-toolbar.docked{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;gap:3px;padding:5px max(6px,env(safe-area-inset-left));background:var(--sunk)}
+.math-toolbar.docked button{flex:none;min-width:44px;height:42px;font-size:.95rem;background:var(--page)}
+.chat-compose .math-toolbar{margin-bottom:6px}
+@media(pointer:coarse){.chat-compose .math-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.chat-compose .math-toolbar button{flex:none;min-width:40px}}
+.chat-bar .icon-button[aria-pressed=true]{color:var(--accent);background:var(--accent-wash)}
+.key-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:4px}
+.key-list li{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 4px 6px 12px;background:var(--surface)}
+.key-face{flex:none;min-width:2.4em;font-size:1.05rem}.key-list small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.8rem}
+.key-list button,.key-add button{flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;background:transparent;color:var(--muted)}
+.key-add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(2.4em,auto) auto;align-items:center;gap:8px}
+.key-add button{background:var(--accent);color:var(--surface)}.key-add button:disabled{background:var(--sunk);color:var(--muted)}
+@media(max-width:680px){.key-add{grid-template-columns:minmax(0,1fr) auto}.key-add input:nth-of-type(2){grid-row:2}.key-preview{display:none}}
